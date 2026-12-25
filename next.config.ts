@@ -14,6 +14,8 @@ const config: NextConfig = {
           { key: "Permissions-Policy", value: "microphone=(self), camera=(), geolocation=()" },
         ],
       },
+      // Rename the file when the model changes in a way that old pages cannot use.
+      { source: "/mascot.glb", headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }] },
     ];
   },
 };

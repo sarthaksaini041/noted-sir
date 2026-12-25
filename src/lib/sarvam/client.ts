@@ -10,7 +10,7 @@ export class SarvamError extends Error {
 
 async function request(path: string, init: RequestInit, timeoutMs: number) {
   const key = process.env.SARVAM_API_KEY;
-  if (!key) throw new SarvamError(500, "SARVAM_API_KEY is not set");
+  if (!key) throw new SarvamError(401, "SARVAM_API_KEY is not set");
   const send = () =>
     fetch(BASE + path, {
       ...init,

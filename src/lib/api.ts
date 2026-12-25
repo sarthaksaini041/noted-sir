@@ -31,6 +31,7 @@ export function route<C = unknown>(name: string, limit: number, handler: (req: R
       if (error instanceof BadRequest) return say(error.message, 400);
       const status = error instanceof SarvamError ? error.status : 0;
       console.error(`${name} failed`, status || (error instanceof Error ? error.name : "unknown"));
+      if (status === 401 || status === 403) return say("The Sarvam key is missing or wrong on this server.", 503);
       if (status === 429) return say("Sarvam is busy right now. Try again in a minute.", 503);
       if (status === 402) return say("The demo has run out of Sarvam credits.", 503);
       return say("That didn't work. Try again.", 502);

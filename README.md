@@ -2,6 +2,8 @@
 
 **Rant in any Indian language. Get a message you can actually send.**
 
+**Try it:** https://noted-sir.vercel.app
+
 ![Noted, Sir home screen](docs/cover.jpg)
 
 Shout about your boss, landlord or client. Noted, Sir turns it into a polite, firm or last-warning message and shows the chance that it starts a fight. **Decode** does the reverse: paste a message, or add a screenshot or voice note, and see what they really mean.
