@@ -50,6 +50,16 @@ main { display: grid; }
 .sentence input::placeholder { color: inherit; opacity: 0.75; }
 select { appearance: none; border: 0; border-radius: 0; background: none; font-weight: 800; padding: 0.15rem 0; max-width: 100%; field-sizing: content; text-decoration: underline 2px; text-underline-offset: 5px; }
 option { background: #fff; color: #000; }
+/* Browsers that can style the open list get ours. The others keep their own. */
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select { display: inline-flex; min-height: 0; min-width: 0; }
+  select::picker-icon, option::checkmark { display: none; }
+  ::picker(select) { border: 0; border-radius: 0; margin: 0.5rem 0; padding: 0.5rem 0; background: var(--ink); color: #fff; max-height: min(24rem, 70dvh); scrollbar-color: #fff transparent; scrollbar-width: thin; }
+  option { background: none; color: inherit; padding: 0.55rem 1.3rem; min-height: 0; font-size: 1.15rem; font-weight: 500; line-height: 1.25; }
+  option:checked { font-weight: 800; }
+  option:hover, option:focus-visible { background: #ff290a; color: #fff; outline: none; }
+}
 .button { display: inline-block; border: 0; border-radius: 0; background: var(--ink); color: #fff; padding: 0.95rem 1.5rem; font-weight: 700; font-size: 1.15rem; line-height: 1.15; text-decoration: none; transition: font-weight 0.3s; }
 .button.huge { display: flex; justify-content: space-between; width: 100%; padding: 1.35rem 1.6rem; font-size: clamp(1.9rem, 3.2vw, 3rem); font-weight: 800; line-height: 1; text-align: left; }
 .button:not(:disabled, [aria-disabled="true"]):hover { background: #1f6bff; }
