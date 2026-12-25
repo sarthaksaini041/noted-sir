@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { getCache } from "@vercel/functions";
 
 /**
@@ -26,17 +26,23 @@ const SITE_POINTS = Number(process.env.SITE_POINTS_PER_DAY) || 15_000;
 const TEN_MINUTES = 600;
 const DAY = 86_400;
 
-/** Shared by all servers in the region. The local copy keeps counting if the cache is slow or a burst arrives. */
-const local = new Map<string, { used: number; until: number }>();
+/**
+ * Several servers can run at once and the shared cache cannot add numbers safely. So every server keeps its own
+ * tally under its own name, and the total is the sum. A tally lost to a race returns with that server's next call.
+ */
+type Tallies = Record<string, number>;
+const ME = randomUUID().slice(0, 8);
+const mine = new Map<string, { used: number; until: number }>();
 const cache = () => getCache({ namespace: "limits" });
 
-async function shared(key: string) {
+async function tallies(key: string): Promise<Tallies> {
   try {
-    return Number(await cache().get(key)) || 0;
+    return ((await cache().get(key)) as Tallies | null) ?? {};
   } catch {
-    return 0;
+    return {};
   }
 }
+const others = (all: Tallies) => Object.entries(all).reduce((sum, [server, used]) => (server === ME ? sum : sum + used), 0);
 
 /** One person usually owns a whole /64 block of IPv6 addresses, so the block counts as one visitor. */
 export function visitorOf(address: string) {
@@ -62,16 +68,21 @@ export async function spend(route: RouteName, address: string): Promise<"route" 
     { name: "visitor", key: `v:${visitor}:${day}`, cost: points, limit: VISITOR_POINTS, seconds: DAY },
     { name: "site", key: `s:${day}`, cost: points, limit: SITE_POINTS, seconds: DAY },
   ] as const;
-  const elsewhere = await Promise.all(counters.map((c) => shared(c.key)));
+  const elsewhere = (await Promise.all(counters.map((c) => tallies(c.key)))).map(others);
 
-  // From here to the end of the loop nothing waits, so two calls on one server cannot both take the last place.
-  const used = counters.map((c, i) => Math.max(local.get(c.key)?.used ?? 0, elsewhere[i]));
-  for (const [i, c] of counters.entries()) if (used[i] + c.cost > c.limit) return c.name;
-  if (local.size > 5000) for (const [key, entry] of local) if (entry.until < now) local.delete(key);
-  for (const [i, c] of counters.entries()) local.set(c.key, { used: used[i] + c.cost, until: now + c.seconds });
+  // Nothing waits between here and the count, so two calls on one server cannot both take the last place.
+  const own = counters.map((c) => mine.get(c.key)?.used ?? 0);
+  for (const [i, c] of counters.entries()) if (own[i] + elsewhere[i] + c.cost > c.limit) return c.name;
+  if (mine.size > 5000) for (const [key, entry] of mine) if (entry.until < now) mine.delete(key);
+  for (const [i, c] of counters.entries()) mine.set(c.key, { used: own[i] + c.cost, until: now + c.seconds });
 
   await Promise.all(
-    counters.filter((c) => c.cost).map((c) => cache().set(c.key, local.get(c.key)!.used, { ttl: c.seconds }).catch(() => {})),
+    counters
+      .filter((c) => c.cost)
+      .map(async (c) => {
+        const all = await tallies(c.key);
+        await cache().set(c.key, { ...all, [ME]: mine.get(c.key)!.used }, { ttl: c.seconds }).catch(() => {});
+      }),
   );
   return null;
 }
