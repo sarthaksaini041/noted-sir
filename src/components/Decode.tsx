@@ -45,6 +45,7 @@ type Props = {
 /** A sweet message arrives as a balloon. Then its thorns come out. */
 export function Decode({ onReply, onScene, onLayout }: Props) {
   const [message, setMessage] = useState("");
+  const [playing, setPlaying] = useState(false);
   const [step, setStep] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -61,10 +62,28 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
 
   useEffect(() => onLayout(answer ? "served" : "open"), [onLayout, answer]);
   useEffect(() => {
-    if (answer || step) return;
+    if (answer || step || playing) return;
     const text = message.trim();
     onScene(text ? { text, heat: 0.04 } : { text: "Noted.", sent: "I’m furious!", heat: 0.04 });
-  }, [answer, step, message, onScene]);
+  }, [answer, step, playing, message, onScene]);
+
+  /** Pastes an example in front of you, word by word, before it is decoded like any other message. */
+  async function play(text: string) {
+    const words = text.split(" ");
+    setError("");
+    setPlaying(true);
+    for (let i = 1; i <= words.length && alive.current; i++) {
+      const soFar = words.slice(0, i).join(" ");
+      setMessage(soFar);
+      // The words in the sky take a moment to build, so they follow a few words at a time.
+      if (i % 5 === 1 || i === words.length) onScene({ text: soFar, heat: 0.04 });
+      await new Promise((r) => setTimeout(r, 170));
+    }
+    await new Promise((r) => setTimeout(r, 700));
+    if (!alive.current) return;
+    setPlaying(false);
+    await work("Reading between the lines…", async () => text);
+  }
 
   async function work(first: string, getText: () => Promise<string>) {
     setError("");
@@ -182,15 +201,17 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
                 rows={2}
                 maxLength={3000}
                 value={message}
+                readOnly={playing}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="Paste what they sent you"
               />
-              <button className="button" disabled={!message.trim()}>
+              <button className="button" disabled={playing || !message.trim()}>
                 What do they mean?
               </button>
               <label className="file text-button">
                 <input
                   type="file"
+                  disabled={playing}
                   accept="image/png,image/jpeg,image/webp,application/pdf,audio/*,.opus,.ogg"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
@@ -203,7 +224,8 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
             </form>
             <button
               className="link"
-              onClick={() => work("Reading between the lines…", async () => EXAMPLES[example.current++ % EXAMPLES.length])}
+              disabled={playing}
+              onClick={() => play(EXAMPLES[example.current++ % EXAMPLES.length])}
             >
               Try an example
             </button>
