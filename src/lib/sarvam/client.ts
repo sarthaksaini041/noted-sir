@@ -1,6 +1,7 @@
 import "server-only";
 
-const BASE = "https://api.sarvam.ai";
+/** Tests point this at a fake server, so they cost nothing. */
+const BASE = process.env.SARVAM_BASE_URL || "https://api.sarvam.ai";
 
 export class SarvamError extends Error {
   constructor(public status: number, message: string) {

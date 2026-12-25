@@ -41,11 +41,19 @@ cp .env.example .env.local   # then put your key in it
 npm run dev
 ```
 
-Open http://localhost:3000. The mic needs localhost or HTTPS. To test every route against the real APIs, keep the app running and run `npm run check:api` in a second terminal. It uses a few rupees of credits.
+Open http://localhost:3000. The mic needs localhost or HTTPS. To test every route and limit without spending credits:
+
+```bash
+npm run build && npm test
+```
+
+## Limits
+
+The API only answers this website. Each visitor has a ten-minute limit per feature and a daily limit, and the whole site has a daily cap that you can change with `SITE_POINTS_PER_DAY`. See [limits.ts](src/lib/limits.ts).
 
 ## Privacy
 
-There is no database and no message is logged. Vercel counts page views and measures loading speed, without cookies and without your messages. Sarvam processes the text and audio. Your voice clip stays in the browser tab and is sent only when you press play. The fight score is an estimate, not a fact.
+There is no database and no message is logged. Vercel counts page views and measures loading speed, without cookies and without your messages. Sarvam processes the text and audio. The limits keep a scrambled form of your address for a day at most. Your voice clip stays in the browser tab and is sent only when you press play. The fight score is an estimate, not a fact.
 
 ## License
 

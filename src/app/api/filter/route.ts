@@ -8,7 +8,7 @@ import type { Filtered, Tone } from "@/lib/types";
 type Written = Record<Tone, { headline: string; text: string; english: string }>;
 const TONES: Tone[] = ["polite", "firm", "final"];
 
-export const POST = route("filter", 40, async (req) => {
+export const POST = route("filter", async (req) => {
   const input = await body(req);
   const rant = text(input.rant, "your rant", 1500);
   const recipient = text(input.recipient, "who it is for", 80);

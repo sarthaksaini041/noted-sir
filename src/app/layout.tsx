@@ -51,8 +51,12 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       <body>
         {children}
         {/* Page views and loading speed only. Nothing people say or type is sent. */}
-        <Analytics />
-        <SpeedInsights />
+        {process.env.VERCEL && (
+          <>
+            <Analytics />
+            <SpeedInsights />
+          </>
+        )}
       </body>
     </html>
   );

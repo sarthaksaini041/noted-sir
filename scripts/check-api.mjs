@@ -1,5 +1,9 @@
-// Runs every route against the real Sarvam APIs. Start the app first, then: npm run check:api
-// Uses about one rupee of credits. Set BASE to test a deployed copy.
+// Runs every route against the real Sarvam APIs and SPENDS CREDITS. For everyday testing use: npm test
+// Start the app first, then: npm run check:api -- --live. Set BASE to test a deployed copy.
+if (!process.argv.includes("--live")) {
+  console.log("This calls the real models and costs credits. Add -- --live if you mean it, or use: npm test");
+  process.exit(1);
+}
 const BASE = process.env.BASE ?? "http://localhost:3000";
 const verbose = process.argv.includes("-v");
 let failed = 0;
@@ -19,7 +23,7 @@ const assert = (ok, message) => {
   if (!ok) throw new Error(message);
 };
 async function call(path, init, expected = 200) {
-  const res = await fetch(`${BASE}/api/${path}`, init);
+  const res = await fetch(`${BASE}/api/${path}`, { ...init, headers: { ...init.headers, origin: BASE } });
   if (res.status !== expected) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
   return res.headers.get("content-type")?.includes("json") ? res.json() : Buffer.from(await res.arrayBuffer());
 }

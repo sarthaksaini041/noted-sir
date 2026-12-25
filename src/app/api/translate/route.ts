@@ -7,7 +7,7 @@ import { backToEnglish, detectLanguage, toNativeScript, translate, translateLite
  * Translates a message and checks the result. Mayura sounds natural but sometimes changes who said what.
  * So the message is translated back, Prism compares the two, and a literal translation steps in if it is closer.
  */
-export const POST = route("translate", 60, async (req) => {
+export const POST = route("translate", async (req) => {
   const input = await body(req);
   const message = text(input.message, "a message", 1000);
   if (!isLanguage(input.to)) throw new BadRequest("Pick a language from the list.");

@@ -1,30 +1,32 @@
 import "server-only";
+import { spend, type RouteName } from "./limits";
 import { SarvamError } from "./sarvam/client";
 
 export class BadRequest extends Error {}
 
-/** Best effort: each server instance counts for itself. It stops one visitor from draining the credits. */
-const hits = new Map<string, { count: number; resetAt: number }>();
-const WINDOW_MS = 10 * 60_000;
-
-function overLimit(key: string, limit: number) {
-  const now = Date.now();
-  if (hits.size > 5000) for (const [k, v] of hits) if (v.resetAt < now) hits.delete(k);
-  const entry = hits.get(key);
-  if (!entry || entry.resetAt < now) {
-    hits.set(key, { count: 1, resetAt: now + WINDOW_MS });
-    return false;
-  }
-  return ++entry.count > limit;
+/** Browsers add these headers and scripts on other websites cannot change them, so nobody can build on this API. */
+function fromThisSite(req: Request) {
+  const site = req.headers.get("sec-fetch-site");
+  if (site) return site === "same-origin";
+  const source = req.headers.get("origin") ?? req.headers.get("referer");
+  return !!source && URL.canParse(source) && new URL(source).host === req.headers.get("host");
 }
+const FULL = {
+  route: "That's a lot of messages. Try again in a few minutes.",
+  visitor: "You've used today's free rants. Come back tomorrow.",
+  site: "Too many people ranted today. Come back tomorrow.",
+};
 
 const say = (error: string, status: number) => Response.json({ error }, { status });
 
-/** Wraps a route with a rate limit and error messages a person can act on. Message content is never logged. */
-export function route<C = unknown>(name: string, limit: number, handler: (req: Request, ctx: C) => Promise<Response>) {
+/** Wraps a route with limits and error messages a person can act on. Message content is never logged. */
+export function route<C = unknown>(name: RouteName, handler: (req: Request, ctx: C) => Promise<Response>) {
   return async (req: Request, ctx: C) => {
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
-    if (overLimit(`${name}:${ip}`, limit)) return say("That's a lot of messages. Try again in a few minutes.", 429);
+    if (!fromThisSite(req)) return say("Use this on the website.", 403);
+    // Vercel sets this header itself, a visitor cannot fake it.
+    const address = req.headers.get("x-real-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
+    const full = await spend(name, address);
+    if (full) return say(FULL[full], 429);
     try {
       return await handler(req, ctx);
     } catch (error) {

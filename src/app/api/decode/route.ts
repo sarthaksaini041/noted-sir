@@ -7,7 +7,7 @@ import type { Decoded } from "@/lib/types";
 
 type Written = Pick<Decoded, "headline" | "meaning" | "wants" | "watchOut">;
 
-export const POST = route("decode", 40, async (req) => {
+export const POST = route("decode", async (req) => {
   const message = text((await body(req)).message, "a message", 3000);
   const { lang } = await detectLanguage(message);
   const written = await write<Written>(

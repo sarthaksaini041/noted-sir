@@ -4,7 +4,7 @@ import { speak } from "@/lib/sarvam/bulbul";
 import { speakAsMe } from "@/lib/sarvam/contentStudio";
 import { detectLanguage, toNativeScript } from "@/lib/sarvam/translate";
 
-export const POST = route("speak", 30, async (req) => {
+export const POST = route("speak", async (req) => {
   const form = await req.formData().catch(() => null);
   if (!form) throw new BadRequest("Add a message first.");
   let message = text(form.get("message"), "a message", 1000);
