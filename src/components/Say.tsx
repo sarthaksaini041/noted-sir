@@ -23,10 +23,13 @@ export const DEMO: Scene[] = [
   { text: "முடியாது போடா!", sent: "Let me check, ma’am", heat: 0.95 },
 ];
 const MAX_SECONDS = 29;
+/** An example is spoken at this pace, a few words on the stage at a time. */
+const WORD_MS = 270;
+const WORDS_ON_STAGE = 4;
 /** Long enough to enjoy the thorns before the message calms them down. */
 const HOLD_MS = 1500;
 
-type Phase = "idle" | "recording" | "working" | "served";
+type Phase = "idle" | "example" | "recording" | "working" | "served";
 type Props = {
   level: RefObject<number>;
   replyingTo: string;
@@ -43,6 +46,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout }: Props) {
   const [other, setOther] = useState("");
   const [rant, setRant] = useState("");
   const [typed, setTyped] = useState("");
+  const [said, setSaid] = useState("");
   const [typing, setTyping] = useState(false);
   const [result, setResult] = useState<Filtered | null>(null);
   const [seconds, setSeconds] = useState(0);
@@ -56,8 +60,9 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout }: Props) {
   useEffect(() => onLayout(phase === "served" ? "served" : "open"), [onLayout, phase]);
   useEffect(() => () => {
     run.current++;
+    level.current = 0;
     recording.current?.cancel();
-  }, []);
+  }, [level]);
 
   useEffect(() => {
     if (phase !== "idle" || typing) return;
@@ -125,6 +130,35 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout }: Props) {
 
   function fail(e: unknown) {
     setError(problem(e));
+    setPhase("idle");
+  }
+
+  /** Plays an example the way a real rant goes: the beast says it word by word, then it is filtered like any other. */
+  async function play(x: (typeof EXAMPLES)[number]) {
+    const id = ++run.current;
+    const words = x.text.split(" ");
+    setWho(PEOPLE[x.who]);
+    setTyping(false);
+    setError("");
+    setSaid("");
+    setPhase("example");
+    for (let i = 0; i < words.length; i++) {
+      if (i % WORDS_ON_STAGE === 0) onScene({ text: words.slice(i, i + WORDS_ON_STAGE).join(" "), heat: 0.95 });
+      setSaid(words.slice(0, i + 1).join(" "));
+      level.current = 0.95;
+      await new Promise((r) => setTimeout(r, WORD_MS * 0.55));
+      if (id !== run.current) return;
+      level.current = 0.25;
+      await new Promise((r) => setTimeout(r, WORD_MS * (/[?!.,]$/.test(words[i]) ? 1.3 : 0.45)));
+      if (id !== run.current) return;
+    }
+    level.current = 0;
+    await filter(x.text, PEOPLE[x.who]);
+  }
+
+  function stopExample() {
+    run.current++;
+    level.current = 0;
     setPhase("idle");
   }
 
@@ -260,16 +294,22 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout }: Props) {
               )}
               <button
                 className="link"
-                onClick={() => {
-                  const x = EXAMPLES[example.current++ % EXAMPLES.length];
-                  setWho(PEOPLE[x.who]);
-                  void filter(x.text, PEOPLE[x.who]);
-                }}
+                onClick={() => void play(EXAMPLES[example.current++ % EXAMPLES.length])}
               >
                 Try an example
               </button>
             </p>
           </div>
+        </div>
+      )}
+      {phase === "example" && (
+        <div className="dock live">
+          <p className="spoken">
+            To {recipient}: “{said}”
+          </p>
+          <button className="text-button" onClick={stopExample}>
+            Stop
+          </button>
         </div>
       )}
       {phase === "recording" && (

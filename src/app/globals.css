@@ -73,6 +73,9 @@ textarea::placeholder { color: #6b5a5f; }
 form { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; }
 /* The claws hang on this side of the counter */
 .dock.deep { padding-top: 3.6rem; }
+/* Room for a whole example, so the counter does not grow while it is being said */
+.spoken { font-size: 1.35rem; line-height: 1.35; min-height: 5.4em; }
+.dock.live .text-button { justify-self: start; }
 .dock.live { grid-template-columns: minmax(0, 34rem); font-size: 1.6rem; font-weight: 700; min-height: 8.5rem; }
 .file { position: relative; }
 .file input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; font-size: 0; }
