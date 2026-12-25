@@ -45,7 +45,7 @@ Open http://localhost:3000. The mic needs localhost or HTTPS. To test every rout
 
 ## Privacy
 
-There is no database and no message is logged. Sarvam processes the text and audio. Your voice clip stays in the browser tab and is sent only when you press play. The fight score is an estimate, not a fact.
+There is no database and no message is logged. Vercel counts page views and measures loading speed, without cookies and without your messages. Sarvam processes the text and audio. Your voice clip stays in the browser tab and is sent only when you press play. The fight score is an estimate, not a fact.
 
 ## License
 

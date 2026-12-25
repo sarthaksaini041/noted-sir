@@ -1,3 +1,5 @@
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import type { Metadata, Viewport } from "next";
 import {
   Anek_Latin,
@@ -46,7 +48,12 @@ export const viewport: Viewport = { themeColor: "#ff290a" };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={fonts.map((f) => f.variable).join(" ")}>
-      <body>{children}</body>
+      <body>
+        {children}
+        {/* Page views and loading speed only. Nothing people say or type is sent. */}
+        <Analytics />
+        <SpeedInsights />
+      </body>
     </html>
   );
 }
