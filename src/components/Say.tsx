@@ -4,6 +4,7 @@ import { micProblem, record, toClips, type Recording } from "@/lib/audio";
 import { formOf, problem, request } from "@/lib/request";
 import type { Filtered } from "@/lib/types";
 import "./say.css";
+import type { Practice } from "./Call";
 import { Slip } from "./Slip";
 import type { Scene } from "./Stage";
 
@@ -46,7 +47,8 @@ type Props = {
   onForget: () => void;
   onScene: (scene: Scene) => void;
   onLayout: (layout: string) => void;
-  onPractice?: (call: { recipient: string; message: string; lang: string }) => void;
+  practising: boolean;
+  onPractice?: (call: Practice) => void;
 };
 
 const lastWords = (text: string) => text.trim().split(/\s+/).slice(-7).join(" ");
@@ -113,7 +115,7 @@ function Chewing({ cancel }: { cancel: () => void }) {
   );
 }
 
-export function Say({ level, replyingTo, onForget, onScene, onLayout, onPractice }: Props) {
+export function Say({ level, replyingTo, onForget, onScene, onLayout, practising, onPractice }: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [who, setWho] = useState("my boss");
   const [other, setOther] = useState("");
@@ -366,8 +368,8 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, onPractice
 
   if (phase === "served" && result)
     return (
-      <div className="served">
-        <div className="hole" data-stage-hole />
+      <div className="served" hidden={practising}>
+        <div className="hole" data-stage-hole={practising ? undefined : ""} />
         <div className="panel rant-result">
           <h1 ref={heading} tabIndex={-1} className="sr">
             Your message is ready

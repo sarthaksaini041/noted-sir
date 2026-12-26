@@ -38,6 +38,7 @@ try {
   const rant = { rant: "Yaar Sunday ko kaun kaam karta hai?", recipient: "my boss" };
   let r = await post("filter", rant, "1.1.1.1");
   check("filter", r.status === 200 && r.body.fight > 0.9 && r.body.drafts.polite.fight < 0.1, r);
+  check("keeps the original language for practice", r.body.lang === "hi-IN", r);
   r = await post("score", { ...rant, message: "Please fix it." }, "1.1.1.1");
   check("score", r.status === 200 && r.body.fight < 0.1, r);
   r = await post("translate", { message: "I am not free on Sunday.", isEnglish: true, to: "ta-IN" }, "1.1.1.1");

@@ -26,6 +26,7 @@ export const POST = route("filter", async (req) => {
   const scores = await Promise.all(TONES.map((t) => scoreDraft(recipient, rant, drafts[t].text, drafts[t].english)));
   const result: Filtered = {
     ...raw,
+    lang,
     drafts: Object.fromEntries(TONES.map((t, i) => [t, { ...drafts[t], ...scores[i] }])) as Filtered["drafts"],
   };
   return Response.json(result);

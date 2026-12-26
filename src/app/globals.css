@@ -121,6 +121,7 @@ form { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; }
 .dock.live { grid-template-columns: minmax(0, 34rem); font-size: 1.6rem; font-weight: 700; min-height: 8.5rem; }
 /* Filtered: lettering on one side, the real message on a white wall */
 .served { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(24rem, 1fr); }
+.served[hidden] { display: none; }
 [data-layout="served"] { grid-template-rows: auto 1fr; }
 [data-layout="served"] nav { position: absolute; inset: 0 auto auto 0; z-index: 1; width: calc(100% * 1.3 / 2.3); }
 .served .hole { position: sticky; top: 0; height: 100dvh; }

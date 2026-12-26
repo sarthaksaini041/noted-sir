@@ -42,7 +42,7 @@ function arrange(root: HTMLElement, hole: Element, split: boolean, served: boole
 }
 
 type Frame = ReturnType<typeof arrange>;
-type Shot = Scene & { flip: boolean; served: boolean };
+type Shot = Scene & { flip: boolean; served: boolean; call: boolean };
 const moodOf = (s: Shot) => s.sent !== undefined ? 0 : s.heat > .45 ? 1 : -1;
 const edgeOf = (mood: number) => .5 + .73 * mood;
 const babble = (t: number) =>
@@ -132,7 +132,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       force = true;
     }
     if (next.flip || next.served || next.sent === undefined || (previous && next.text !== previous.text)) skip();
-    if (still.matches || next.flip || next.flip !== previous?.flip || !next.served) transfer = undefined;
+    if (still.matches || next.flip || previous?.call || next.flip !== previous?.flip || !next.served) transfer = undefined;
     else if (!previous.served && shown) transfer = { from: edge, age: 0 };
     if (document.hidden) return;
     request();
@@ -214,7 +214,8 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     const bite = intro ? step(age, .72, 1.07) : step(hand, 0, .32);
     const spit = intro ? step(age, 1.11, 1.58) : step(hand, .48, .88);
     const chew = bite * (1 - spit);
-    let aim: number = mood;
+    // On the phone the beast plays the other person, even in a cooling room.
+    let aim: number = target.call ? 1 : mood;
     if (intro) {
       aim = .32 * (1 - bite) - .32 * chew;
       edge = mix(1.23, .5, step(age, .91, 1.46)) - .052 * impact(age - 1.46);
@@ -257,8 +258,8 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     if (redraw) creature?.resize(Math.round(seat.width * quality), Math.round(seat.height * quality));
     const drawn = (animate || changed || ++poseFrame % 3 === 0) && creature?.draw({
       mood: Math.max(-1.1, Math.min(1.1, swing)),
-      yell: Math.min(1, Math.max(volume * 1.15, voice * .82, chew)),
-      talk: Math.max(voice, chew), time: beat, look, flip: mirrored,
+      yell: target.call ? volume : Math.min(1, Math.max(volume * 1.15, voice * .82, chew)),
+      talk: target.call ? 0 : Math.max(voice, chew), time: beat, look, flip: mirrored,
     });
     redraw = false;
     if (drawn && !awake) {
@@ -367,6 +368,7 @@ export function Stage({ scene, level, layout }: Props) {
   const sent = scene.sent === undefined ? undefined : forStage(scene.sent);
   const flip = layout.startsWith("decode");
   const served = layout.endsWith("served");
+  const call = layout === "call-open";
 
   // The counter can grow with a resized textarea, an error, or a long recipient.
   // Give the plain type the same space between nav and counter as the sculpture.
@@ -401,8 +403,8 @@ export function Stage({ scene, level, layout }: Props) {
   }, [level, plain]);
 
   useEffect(() => {
-    engine.current?.update({ text, sent, heat: scene.heat, act: scene.act, flip, served });
-  }, [text, sent, scene.heat, scene.act, flip, served, level]);
+    engine.current?.update({ text, sent, heat: scene.heat, act: scene.act, flip, served, call });
+  }, [text, sent, scene.heat, scene.act, flip, served, call, level]);
 
   return (
     <>

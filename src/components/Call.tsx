@@ -1,14 +1,17 @@
 "use client";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { BrowserAudioInterface, ServerMsg } from "@sarvam/voice-agents-sdk/browser";
 import { LANGUAGES } from "@/lib/languages";
 import type { Scene } from "./Stage";
 import "./call.css";
 
-type Props = {
+export type Practice = {
   recipient: string;
   message: string;
   lang: string;
+};
+
+type Props = Practice & {
   level: RefObject<number>;
   onScene: (s: Scene) => void;
   onLayout: (l: string) => void;
@@ -215,14 +218,16 @@ export function Call(props: Props) {
   const active = phase === "dialling" || phase === "live";
   const who = recipient.replace(/^my /i, "your ");
 
-  useEffect(() => onLayout("call-open"), [onLayout]);
+  useLayoutEffect(() => onLayout("call-open"), [onLayout]);
   useEffect(() => {
     window.scrollTo(0, 0);
     return () => call.current?.stop();
   }, []);
   // The name can take its time to sculpt. The words on the counter must land immediately.
   const stageText = phase === "live" ? detail : line;
-  useEffect(() => onScene({ text: stageText, heat }), [onScene, stageText, heat]);
+  const act = { ready: "idle", dialling: "phoneRing", live: "onCall", done: "hangUp" } as const;
+  const cue = act[phase];
+  useLayoutEffect(() => onScene({ text: stageText, heat, act: cue }), [onScene, stageText, heat, cue]);
 
   function start() {
     if (call.current) return;

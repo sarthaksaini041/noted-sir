@@ -4,6 +4,7 @@ import { beforeAfter, followUp, percent, sharePicture } from "@/lib/card";
 import { LANGUAGES } from "@/lib/languages";
 import { formOf, problem, request } from "@/lib/request";
 import type { Filtered, Tone } from "@/lib/types";
+import type { Practice } from "./Call";
 import type { Scene } from "./Stage";
 import { VoiceBooth } from "./VoiceBooth";
 
@@ -29,7 +30,7 @@ type Props = {
   result: Filtered;
   recipient: string;
   recipientLabel: string;
-  onPractice?: (call: { recipient: string; message: string; lang: string }) => void;
+  onPractice?: (call: Practice) => void;
   onScene: (scene: Scene) => void;
 };
 
@@ -350,7 +351,15 @@ export function Slip({ rant, result, recipient, recipientLabel, onScene, onPract
               <button
                 className="text-button"
                 disabled={empty}
-                onClick={() => onPractice({ recipient, message: shown.text, lang })}
+                onClick={() => {
+                  // A delayed voice preview must not play into the live microphone.
+                  ticket.current++;
+                  silence(audio.current);
+                  audio.current = null;
+                  setPlaying("");
+                  setBusy("");
+                  onPractice({ recipient, message: shown.text, lang: lang === "spoken" ? result.lang : lang });
+                }}
               >
                 Practise the call
               </button>
