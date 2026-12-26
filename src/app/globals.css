@@ -2,14 +2,18 @@
 @property --room { syntax: "<number>"; inherits: true; initial-value: 1; }
 
 *, *::before, *::after { box-sizing: border-box; }
-:root { --ink: #0b0305; color-scheme: light; }
+:root {
+  --ink: #0b0305; --fire: #ff290a; --sky: #1f6bff;
+  --side: clamp(1.1rem, 3vw, 2.6rem);
+  color-scheme: light;
+}
 body {
   --scripts: var(--round), var(--bangla), var(--gujarati), var(--gurmukhi), var(--kannada), var(--malayalam), var(--odia),
     var(--tamil), var(--telugu), sans-serif;
   --calm: var(--scripts);
   --angry: var(--hard), var(--scripts);
   margin: 0; min-height: 100dvh; color: var(--ink);
-  background: color-mix(in srgb, #ff290a calc(var(--room) * 100%), #1f6bff);
+  background: color-mix(in srgb, var(--fire) calc(var(--room) * 100%), var(--sky));
   font: 500 1.0625rem/1.4 var(--ui), var(--scripts);
 }
 button, select, textarea, input { font: inherit; color: inherit; }
@@ -22,15 +26,32 @@ a { color: inherit; }
 h1:focus-visible { outline: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-.stage { position: fixed; inset: 0; z-index: -1; }
-.stage canvas { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity 0.25s; }
-.stage[data-ready] canvas { opacity: 1; }
-/* In front of the counter while there is one, so the claws can hold on to it. Behind the white wall after that. */
-.cast { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: clip; }
-.cast[data-front="true"] { position: absolute; z-index: 1; height: 100%; }
-.creature { position: absolute; opacity: 0; transform-origin: 50% 91%; transition: opacity 0.3s; }
-.creature[data-awake] { opacity: 1; }
-.stage-plain { position: absolute; inset: 14% 6% 42%; display: grid; place-content: center; text-align: center; font-size: clamp(2.4rem, 8vw, 7rem); line-height: 1; font-weight: 800; }
+/* The counter scrolls with the cast. A tall result keeps its stage beside the panel. */
+.stage, .cast { position: absolute; inset: 0; height: 100dvh; z-index: -1; pointer-events: none; overflow: clip; }
+.stage canvas { display: block; width: 100%; height: 100%; visibility: hidden; }
+.stage[data-ready] canvas { visibility: visible; }
+.counter-edge { position: absolute; inset: 0; background: white; transform: translateY(100%); }
+.cast[data-front="true"] { z-index: 1; }
+.creature { position: absolute; top: 0; left: 0; transform-origin: 50% calc(100% / 1.1); visibility: hidden; }
+.creature[data-awake] { visibility: visible; }
+.stage-plain {
+  --left: var(--fire); --right: var(--sky);
+  position: absolute; inset: 0; padding: 4rem 0 40dvh; display: grid;
+  align-items: center; background: var(--left); color: var(--ink);
+  text-align: center; font: 800 clamp(1.7rem, 5.6vw, 5.7rem)/1.15 var(--angry);
+}
+.stage-plain p { padding: 0 6%; overflow-wrap: anywhere; }
+.stage-plain[data-hot="false"] { --left: var(--sky); --right: var(--fire); }
+.stage-plain[data-split="true"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: linear-gradient(to right, var(--left) 50%, var(--right) 50%);
+}
+.stage-plain[data-hot="false"] p:first-child, .stage-plain[data-hot="true"] p + p { color: white; font-family: var(--calm); }
+.stage[data-served="true"] .stage-plain { padding-bottom: 55dvh; }
+@media (min-width: 56.01rem) {
+  .stage[data-served="true"], .cast[data-front="false"] { position: fixed; }
+  .stage[data-served="true"] .stage-plain { padding-right: calc(100% / 2.3); padding-bottom: 0; }
+}
 
 body { position: relative; }
 .app { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }

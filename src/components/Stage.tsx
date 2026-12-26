@@ -2,262 +2,380 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Creature } from "@/lib/stage/creature";
 import { forStage, type Box } from "@/lib/stage/raster";
-import { Renderer, roomAt } from "@/lib/stage/renderer";
+import { Renderer, roomAt, type Motion, type Sculpture } from "@/lib/stage/renderer";
 
 /** With `sent`, both sides show at once: `text` on the left, `sent` on the right, one of them angry. */
 export type Scene = { text: string; heat: number; sent?: string };
+type Props = { scene: Scene; level: RefObject<number>; layout: string };
 
-/** Keep in step with FRAME in creature.ts. */
-const OVERHANG = 0.1;
+const clamp = (v: number) => Math.max(0, Math.min(1, v));
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+function step(t: number, start: number, end: number) {
+  const x = clamp((t - start) / (end - start));
+  return x * x * (3 - 2 * x);
+}
 
-type Place = { left: number; top: number; width: number; height: number };
-
-/** The layout leaves an empty element for the show. Words go above the mascot, or on both sides when it is split. */
-function arrange(host: HTMLElement, split: boolean) {
-  const all = host.getBoundingClientRect();
-  const hole = document.querySelector("[data-stage-hole]")?.getBoundingClientRect() ?? all;
-  const [x, y, w, h] = [hole.left - all.left, hole.top + scrollY, hole.width, hole.height];
+/** Measure only when the counter or viewport changes. Leave the navigation clear on the result too. */
+function arrange(root: HTMLElement, hole: Element, split: boolean, served: boolean) {
+  const all = root.getBoundingClientRect();
+  const area = hole.getBoundingClientRect();
+  const inset = served ? document.querySelector("nav")!.offsetHeight : 0;
+  const x = area.left - all.left;
+  const y = (served ? 0 : area.top - all.top) + inset;
+  const w = area.width, h = Math.max(1, area.height - inset);
   const box = (bx: number, by: number, bw: number, bh: number): Box => ({
     x: (x + bx * w) / all.width, y: (y + by * h) / all.height, w: (bw * w) / all.width, h: (bh * h) / all.height,
   });
-  const wide = w > h * 1.25;
+  const wide = w > h * 1.4 && w >= 680;
   const words = !split
-    ? [wide ? box(0.05, 0.14, 0.46, 0.72) : box(0.09, 0.15, 0.82, 0.26)]
+    ? [wide ? box(.06, .13, .44, .68) : box(.075, .046, .85, .29)]
     : wide
-      ? [box(0.035, 0.14, 0.23, 0.6), box(0.735, 0.14, 0.23, 0.6)]
-      : [box(0.05, 0.05, 0.4, 0.3), box(0.55, 0.05, 0.4, 0.3)];
-  const height = Math.min(h * (wide ? 0.98 : 0.62), w * 1.1);
-  const width = Math.min(w, height * 1.5);
-  // The claws hang over the edge of the counter, so the picture is a little taller than its place.
-  return { words, creature: { left: split || !wide ? x + (w - width) / 2 : x + w * 0.76 - width / 2, top: y + h - height, width, height: height * (1 + OVERHANG) } as Place };
+      ? [box(.04, .135, .215, .61), box(.735, .135, .225, .61)]
+      : [box(.045, .043, .40, .30), box(.555, .043, .4, .30)];
+  // FRAME in creature.ts gives the claws an extra tenth of the character's height below the counter.
+  const above = Math.min(h * (wide ? 1 : .63), w * (wide ? .38 : .87));
+  const height = above * 1.1;
+  const width = Math.min(w, above * 1.42);
+  const center = x + w * (split || !wide ? .5 : .745);
+  const counter = y + h;
+  return { words, center, counter, width, height, screenW: all.width, screenH: all.height };
 }
 
-/** Something between shouting and breathing, for when the microphone is not driving the mouth. */
+type Frame = ReturnType<typeof arrange>;
+type Shot = Scene & { flip: boolean; served: boolean };
+const moodOf = (s: Shot) => s.sent !== undefined ? 0 : s.heat > .45 ? 1 : -1;
+const edgeOf = (mood: number) => .5 + .73 * mood;
 const babble = (t: number) =>
-  Math.abs(Math.sin(t * 7.3) * Math.sin(t * 3.1 + 1)) * (Math.sin(t * 0.9) > -0.6 ? 1 : 0.15);
+  Math.abs(Math.sin(t * 7.3) * Math.sin(t * 3.1 + 1)) * (Math.sin(t * .9) > -.6 ? 1 : .15);
 
-/** The show behind the page: sculpted words, and the mascot that says them. */
-export function Stage({ scene, level, layout }: { scene: Scene; level: RefObject<number>; layout: string }) {
-  const host = useRef<HTMLDivElement>(null);
-  const cast = useRef<HTMLDivElement>(null);
-  const engine = useRef<Renderer | null>(null);
-  const seat = useRef<(place: Place) => void>(() => {});
-  const split = scene.sent !== undefined;
-  const angry = scene.heat > 0.45;
-  const flip = layout.startsWith("decode");
-  const mood = split ? 0 : angry ? 1 : -1;
-  const target = useRef({ heat: scene.heat, mood, flip });
-  target.current = { heat: scene.heat, mood, flip };
-  const pose = useRef({ edge: 0.5, angry: 0.98, calm: 0.03, level: 0, gone: 1, goneTo: 1, next: null as null | (() => void) });
-  const lastRoom = useRef("");
-  const [plain, setPlain] = useState(false);
-  const [size, setSize] = useState(0);
+/** Positive displacement is the instant of contact, followed by one much smaller rebound. */
+function impact(t: number) {
+  return t < 0 || t > .46 ? 0 : Math.sin(t * 33) * Math.exp(-t * 9) * 1.48;
+}
 
-  useEffect(() => {
-    const root = host.current!;
-    const canvas = document.createElement("canvas");
-    const body = document.createElement("canvas");
-    body.className = "creature";
-    root.append(canvas);
-    cast.current!.append(body);
-    let renderer: Renderer;
-    let creature: Creature | null = null;
-    let over = false;
-    try {
-      renderer = new Renderer(canvas);
-    } catch (error) {
-      console.warn("The show is off:", error);
-      canvas.remove();
-      body.remove();
-      setPlain(true);
-      return;
+const skipEvents = ["pointerdown", "keydown", "input", "wheel", "touchstart", "click"] as const;
+
+/** One clock for the jaws, the two pieces of type and the wall between them. */
+function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail: () => void) {
+  const canvas = document.createElement("canvas");
+  const body = document.createElement("canvas");
+  const lip = document.createElement("div");
+  const renderer = new Renderer(canvas);
+  body.className = "creature";
+  lip.className = "counter-edge";
+  root.append(canvas, lip);
+  cast.append(body);
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  let creature: Creature | null = null;
+  let frame = 0, before = 0, time = 0;
+  let stopped = false, awake = false;
+  let intro = !still.matches;
+  let target: Shot;
+  let shown: Shot | undefined;
+  let ready: Sculpture | undefined;
+  let seat: Frame;
+  let hole: Element;
+  let pending = 0;
+  let age = 0, hold = 0;
+  let transfer: { from: number; age: number } | undefined;
+  let turn = 0, edge = intro ? 1.23 : .5, swing = 0, speed = 0, volume = 0;
+  let center = 0, counter = 0, height = 0;
+  let quality = Math.min(devicePixelRatio, 1.75);
+  let slow = 0;
+  let redraw = true;
+  let poseFrame = 0, mirrored = false;
+  let lag = 0;
+  const eyes = { x: 0, y: 0, toX: 0, toY: 0 };
+  const request = () => {
+    if (!frame && !stopped && !document.hidden) frame = requestAnimationFrame(tick);
+  };
+  const skip = () => {
+    if (!intro) return;
+    intro = false;
+    age = 2.5;
+    swing = speed = 0;
+    edge = .5;
+    request();
+  };
+  const watch = (e: PointerEvent) => {
+    if (e.movementX || e.movementY) skip();
+    if (!seat || still.matches) return;
+    eyes.toX = 2 * clamp(.5 + (e.clientX - center) / seat.width) - 1;
+    eyes.toY = 2 * clamp(.5 + (counter - height * .55 - e.clientY) / height) - 1;
+  };
+  const fit = () => {
+    // Keep a native pixel for each letter on small screens, even if the model needs a softer render.
+    const detail = Math.min(1.4, Math.max(seat.screenW < 700 ? 1 : .85, quality));
+    renderer.resize(Math.round(seat.screenW * detail), Math.round(seat.screenH * detail));
+    redraw = true;
+    creature?.resize(Math.round(seat.width * quality), Math.round(seat.height * quality));
+  };
+
+  function update(next: Shot, force = false) {
+    const found = document.querySelector("[data-stage-hole]");
+    if (!found || stopped) return;
+    const previous = target;
+    target = next;
+    if (hole !== found) {
+      if (hole) observer.unobserve(hole);
+      hole = found;
+      observer.observe(hole);
+      force = true;
     }
-    engine.current = renderer;
-    renderer.empty();
-    root.setAttribute("data-ready", "");
-    const still = matchMedia("(prefers-reduced-motion: reduce)");
-    const sharp = Math.min(devicePixelRatio, 1.25);
-    let place: Place | null = null;
-    let quality = Math.min(devicePixelRatio, 2);
-    const fitBody = () => {
-      if (place) creature?.resize(Math.round(place.width * quality), Math.round(place.height * quality));
-    };
-    seat.current = (to) => {
-      const from = place;
-      place = to;
-      for (const key of ["left", "top", "width", "height"] as const) body.style[key] = `${to[key]}px`;
-      fitBody();
-      if (!from?.height || !to.height || still.matches) return;
-      const dx = from.left + from.width / 2 - to.left - to.width / 2;
-      const dy = from.top + from.height - to.top - to.height;
-      if (dx || dy || from.height !== to.height)
-        body.animate(
-          [{ transform: `translate(${dx}px, ${dy}px) scale(${from.height / to.height})` }, { transform: "none" }],
-          { duration: 650, easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
-        );
-    };
-
-    const eyes = { x: 0, y: 0, toX: 0, toY: 0 };
-    const watch = (e: PointerEvent) => {
-      const box = body.getBoundingClientRect();
-      eyes.toX = Math.max(-1, Math.min(1, ((e.clientX - box.left) / box.width - 0.5) * 1.6));
-      eyes.toY = Math.max(-1, Math.min(1, (0.5 - (e.clientY - box.top) / box.height) * 1.6));
-    };
-    addEventListener("pointermove", watch, { passive: true });
-
-    let swing = target.current.mood as number;
-    let speed = 0;
-    let frame = 0;
-    let slow = 0;
-    let before = performance.now();
-    const tick = (now: number) => {
-      const passed = now - before;
-      const dt = Math.min(0.05, passed / 1000);
-      before = now;
-      const p = pose.current;
-      const { heat, mood, flip } = target.current;
-      const ease = (rate: number) => (still.matches ? 1 : 1 - Math.exp(-dt * rate));
-      // One room floods the other from the side its head is on. Only the visible room follows the exact score.
-      const hot = heat > 0.45;
-      const edge = mood === 0 ? 0.5 : hot ? 1.1 : -0.1;
-      p.edge += (edge - p.edge) * ease(6);
-      p.angry += ((mood && hot ? heat : 0.98) - p.angry) * ease(6);
-      p.calm += ((mood && !hot ? heat : 0.03) - p.calm) * ease(6);
-      p.level += ((still.matches ? 0 : level.current) - p.level) * ease(18);
-      p.gone += (p.goneTo - p.gone) * ease(p.goneTo ? 22 : 9);
-      if (p.goneTo && p.gone > 0.96 && p.next) {
-        p.next();
-        p.next = null;
-        p.goneTo = 0;
-      }
-      // The heads trade places on a spring, so they overshoot a little.
-      if (still.matches) swing = mood;
-      else {
-        speed += ((mood - swing) * 95 - speed * 12) * dt;
-        swing += speed * dt;
-      }
-      eyes.x += (eyes.toX - eyes.x) * ease(8);
-      eyes.y += (eyes.toY - eyes.y) * ease(8);
-      const time = still.matches ? 3.2 : now / 1000;
-      const noise = still.matches ? 0.6 : babble(time);
-      renderer.draw({ edge: p.edge, angry: p.angry, calm: p.calm, flip, level: p.level, gone: p.gone, time });
-      const drawn = creature?.draw({
-        mood: Math.max(-1.12, Math.min(1.12, swing)),
-        yell: Math.min(1, Math.max(p.level * 1.15, noise * 0.8)),
-        talk: noise,
-        time: time % 1000,
-        look: [eyes.x, eyes.y],
-        flip,
-      });
-      if (drawn) body.dataset.awake = "";
-      // Slower graphics chips get a softer mascot instead of a stuttering one.
-      if (drawn && passed < 400) slow = slow * 0.98 + passed * 0.02;
-      if (slow > 27 && quality > 0.75) {
-        quality = Math.max(0.75, quality * 0.85);
-        slow = 10;
-        fitBody();
-      }
-      document.documentElement.style.setProperty("--room", roomAt(hot ? 1 : heat).toFixed(3));
-      frame = requestAnimationFrame(tick);
-    };
-    const fit = () => {
-      const box = root.getBoundingClientRect();
-      renderer.resize(Math.round(box.width * sharp), Math.round(box.height * sharp));
-    };
-    fit();
-    frame = requestAnimationFrame(tick);
-    // The page works without the mascot, so its code and model load after everything else.
-    import("@/lib/stage/creature")
-      .then(({ Creature }) => {
-        if (over) return;
-        creature = new Creature(body);
-        fitBody();
-      })
-      .catch((error) => console.warn("The mascot is off:", error));
-    let wait: ReturnType<typeof setTimeout>;
-    let seen = `${root.clientWidth}x${root.clientHeight}`;
-    const observer = new ResizeObserver(() => {
-      const now = `${root.clientWidth}x${root.clientHeight}`;
-      if (now === seen) return;
-      seen = now;
+    if (next.flip || next.served || next.sent === undefined || (previous && next.text !== previous.text)) skip();
+    if (still.matches || next.flip !== previous?.flip || !next.served) transfer = undefined;
+    else if (!previous.served && shown) transfer = { from: edge, age: 0 };
+    if (document.hidden) return;
+    request();
+    const place = arrange(root, hole, next.sent !== undefined, next.served);
+    const resized = !seat || seat.width !== place.width || seat.height !== place.height ||
+      seat.screenW !== place.screenW || seat.screenH !== place.screenH;
+    if (!force && !resized && seat.center === place.center && seat.counter === place.counter &&
+        previous.text === next.text && previous.sent === next.sent && previous.flip === next.flip &&
+        previous.served === next.served && (previous.heat > .45) === (next.heat > .45)) return;
+    seat = place;
+    if (resized) {
+      body.style.width = `${seat.width}px`;
+      body.style.height = `${seat.height}px`;
       fit();
-      clearTimeout(wait);
-      wait = setTimeout(() => setSize((n) => n + 1), 180);
+    }
+    if (!height || still.matches) ({ center, counter, height } = seat);
+    const angry = next.heat > .45;
+    const parts = [{ text: next.text, box: seat.words[0], angry }];
+    if (next.sent !== undefined) parts.push({ text: next.sent, box: seat.words[1], angry: !angry });
+    const id = ++pending;
+    ready = undefined;
+    void renderer.sculpt(parts, seat.screenW < 700 ? 1536 : 1700).then((s) => {
+      if (stopped || id !== pending) return;
+      ready = s;
+      request();
+    }, () => { if (!stopped) fail(); });
+  }
+
+  function tick(now: number) {
+    frame = 0;
+    if (stopped || document.hidden || !seat) return;
+    const elapsed = before ? Math.max(0, now - before) : 0;
+    const dt = elapsed * .001;
+    before = now;
+    time += dt;
+    const reduced = still.matches;
+    const ease = (rate: number) => reduced ? 1 : 1 - Math.exp(-rate * dt);
+    if (awake && elapsed > 0 && !reduced) {
+      // A six-frame sample can take several seconds without hardware acceleration.
+      lag = Math.max(lag - 1, elapsed > 85 ? 12 : 0);
+      slow = elapsed > 38 ? slow + (elapsed > 100 ? 3 : 1) : Math.max(0, slow - 1);
+      if (slow >= 6 && quality > .65) {
+        quality = elapsed > 100 ? .65 : Math.max(.65, quality * .78);
+        slow = 0;
+        fit();
+      }
+    }
+    if (reduced) {
+      skip();
+      transfer = undefined;
+    }
+    // Retain the angle through an interruption. Exchange sides only when the heads are edge-on.
+    turn = reduced ? Number(target.flip) : clamp(turn + (target.flip ? 1 : -1) * dt / .58);
+    // Offset the two planes so the entire stage never turns edge-on at once.
+    const yaw = step(turn, .18, 1);
+    const pivot = step(turn, 0, .82);
+    const flip = yaw >= .5;
+    if (transfer) transfer.age += dt;
+    const hand = transfer?.age ?? Infinity;
+    const taking = hand < .32;
+    if (ready && target.flip === flip && !taking) {
+      // Keep the baseline steady while the user types or backspaces.
+      const edit = shown && shown.sent === target.sent &&
+        (target.text.startsWith(shown.text) || shown.text.startsWith(target.text));
+      if (!edit) age = -dt;
+      shown = target;
+      renderer.show(ready);
+      ready = undefined;
+      root.dataset.words = "";
+    }
+    if (shown) {
+      if (intro && !awake && age >= .68 && hold < .56) hold += dt;
+      else age += dt;
+    }
+    if (intro && age > 2.34) intro = false;
+    const mood = moodOf(target);
+    const heat = target.heat;
+    const beat = reduced ? 3.2 : time;
+    const bite = intro ? step(age, .72, 1.07) : step(hand, 0, .32);
+    const spit = intro ? step(age, 1.11, 1.58) : step(hand, .36, .76);
+    const chew = bite * (1 - spit);
+    let aim: number = mood;
+    if (intro) {
+      aim = .32 * (1 - bite) - .32 * chew;
+      edge = mix(1.23, .5, step(age, .91, 1.46)) - .052 * impact(age - 1.46);
+    } else if (transfer) {
+      edge = mix(transfer.from, edgeOf(mood), step(hand, .2, .65));
+      if (taking && shown) aim = moodOf(shown);
+      if (hand >= .86) transfer = undefined;
+    } else edge = mix(edge, edgeOf(mood), ease(8));
+
+    if (reduced || dt > .36) { swing = aim; speed = 0; }
+    else {
+      // Substep the spring on a slow frame so an overshoot never grows into a wobble.
+      for (let left = dt; left > 0; left -= .016) {
+        const slice = Math.min(.016, left);
+        speed += ((aim - swing) * 125 - speed * 16) * slice;
+        swing += speed * slice;
+      }
+    }
+    const follow = ease(10);
+    center = mix(center, seat.center, follow);
+    counter = mix(counter, seat.counter, follow);
+    height = mix(height, seat.height, follow);
+    eyes.x = mix(eyes.x, reduced ? 0 : eyes.toX, follow);
+    eyes.y = mix(eyes.y, reduced ? 0 : eyes.toY, follow);
+    volume = mix(volume, reduced ? 0 : clamp(level.current), ease(18));
+    const look: [number, number] = [eyes.x, eyes.y];
+    const voice = reduced ? .55 : babble(beat);
+    // On software renderers, give the lettering its own frames between costly poses.
+    const animate = quality > .65 || !lag || reduced || redraw || !awake || mirrored !== (pivot >= .5) || !!transfer;
+    mirrored = pivot >= .5;
+    const drawn = (animate || ++poseFrame % 3 === 0) && creature?.draw({
+      mood: Math.max(-1.1, Math.min(1.1, swing)),
+      yell: Math.min(1, Math.max(volume * 1.15, voice * .82, chew)),
+      talk: Math.max(voice, chew), time: beat, look, flip: mirrored,
     });
-    observer.observe(root);
-    return () => {
-      over = true;
+    redraw = false;
+    if (drawn && !awake) {
+      awake = true;
+      body.dataset.awake = "";
+    }
+    const scale = height / seat.height;
+    const angle = (pivot >= .5 ? pivot - 1 : pivot) * Math.PI;
+    const sx = scale * (1 + .054 * chew);
+    const sy = scale * (.85 + .15 * Math.cos(angle) - .055 * chew);
+    body.style.transform = `translate(${center - seat.width / 2}px, ${counter - seat.height / 1.1}px) perspective(${seat.width * 2.2}px) rotateY(${angle}rad) scale(${sx}, ${sy})`;
+
+    lip.style.transform = `translateY(${counter}px)`;
+
+    const words: Motion[] = [];
+    let kick = 0;
+    for (let i = 0; shown && i < (shown.sent === undefined ? 1 : 2); i++) {
+      const hot = i === 0 ? shown.heat > .45 : shown.heat <= .45;
+      const side = (hot ? -1 : 1) * (pivot >= .5 ? -1 : 1);
+      const lead = hot ? swing : -swing;
+      const mouth: [number, number] = [
+        (center + side * (.23 - .2 * lead) * height) / seat.screenW,
+        (counter - height * (hot ? .35 : .4)) / seat.screenH,
+      ];
+      let pull = 0, drop = 0, dent = 0;
+      if (intro) {
+        if (hot) {
+          pull = bite * (1 - step(age, 1.72, 2.09));
+          drop = 1 - clamp(age / .21) ** 3;
+          dent = impact(age - .21) + .62 * impact(age - 2.09);
+        } else {
+          pull = 1 - spit;
+          dent = .52 * impact(age - 1.58);
+        }
+      } else if (transfer) {
+        pull = taking || ready || shown !== target ? bite : 1 - spit;
+        dent = .47 * impact(hand - .76);
+      } else if (!reduced && shown.sent === undefined && !turn && hot) {
+        drop = .53 * (1 - clamp(age / .14) ** 3);
+        dent = .65 * impact(age - .14);
+      }
+      if (shown.flip !== flip) pull = 1;
+      kick += dent * (hot ? 1 : -.4);
+      words.push({ mouth, pull, drop, dent });
+    }
+    renderer.draw({
+      edge, angry: mood === 1 ? heat : .98, calm: mood === -1 ? heat : .03,
+      flip, turn: yaw, view: look, counter: counter / seat.screenH, level: volume, kick, time: beat, words, gone: 0,
+    });
+    if (!root.hasAttribute("data-ready")) root.dataset.ready = "";
+    const room = roomAt(transfer ? .45 + .5 * (edge - .5) : heat).toFixed(2);
+    const style = document.documentElement.style;
+    if (style.getPropertyValue("--room") !== room) style.setProperty("--room", room);
+
+    if (!reduced || (!awake && creature)) request();
+  }
+
+  const observer = new ResizeObserver(() => {
+    if (target) update(target);
+  });
+  observer.observe(root);
+  const visibility = () => {
+    cancelAnimationFrame(frame);
+    frame = before = 0;
+    if (!document.hidden && target) update(target, true);
+  };
+  document.addEventListener("visibilitychange", visibility);
+  still.addEventListener("change", request);
+  for (const event of skipEvents) addEventListener(event, skip, { capture: true, passive: true });
+  addEventListener("pointermove", watch, { passive: true });
+  canvas.addEventListener("webglcontextlost", fail);
+  import("@/lib/stage/creature").then(({ Creature }) => {
+    if (stopped) return;
+    creature = new Creature(body);
+    if (seat) fit();
+    request();
+  }).catch((error) => console.warn("The mascot is off:", error));
+  return {
+    update,
+    dispose() {
+      stopped = true;
       cancelAnimationFrame(frame);
-      clearTimeout(wait);
       observer.disconnect();
+      document.removeEventListener("visibilitychange", visibility);
+      still.removeEventListener("change", request);
+      for (const event of skipEvents) removeEventListener(event, skip, true);
       removeEventListener("pointermove", watch);
+      canvas.removeEventListener("webglcontextlost", fail);
       renderer.dispose();
       creature?.dispose();
       canvas.remove();
+      lip.remove();
       body.remove();
+      document.documentElement.style.removeProperty("--room");
+    },
+  };
+}
+
+export function Stage({ scene, level, layout }: Props) {
+  const host = useRef<HTMLDivElement>(null);
+  const cast = useRef<HTMLDivElement>(null);
+  const engine = useRef<ReturnType<typeof play> | null>(null);
+  const [plain, setPlain] = useState(false);
+  const text = forStage(scene.text) || "…";
+  const sent = scene.sent === undefined ? undefined : forStage(scene.sent);
+  const flip = layout.startsWith("decode");
+  const served = layout.endsWith("served");
+
+  useEffect(() => {
+    if (plain) return;
+    try {
+      engine.current = play(host.current!, cast.current!, level, () => setPlain(true));
+    } catch {
+      setPlain(true);
+    }
+    return () => {
+      engine.current?.dispose();
       engine.current = null;
-      seat.current = () => {};
     };
-  }, [level]);
+  }, [level, plain]);
 
-  // The counter grows when a field appears on it. The mascot has to move up with its edge.
   useEffect(() => {
-    const hole = document.querySelector("[data-stage-hole]");
-    if (!hole) return;
-    let seen = "";
-    let wait: ReturnType<typeof setTimeout>;
-    const observer = new ResizeObserver(() => {
-      const now = `${hole.clientWidth}x${hole.clientHeight}`;
-      if (seen && seen !== now) {
-        clearTimeout(wait);
-        wait = setTimeout(() => setSize((n) => n + 1), 60);
-      }
-      seen = now;
-    });
-    observer.observe(hole);
-    return () => {
-      clearTimeout(wait);
-      observer.disconnect();
-    };
-  }, [layout, scene]);
-
-  const text = forStage(scene.text);
-  const sent = scene.sent;
-  useEffect(() => {
-    const { words, creature } = arrange(host.current!, sent !== undefined);
-    seat.current(creature);
-    const renderer = engine.current;
-    if (!renderer || !text) return;
-    let current = true;
-    // Words made for the other room or another place should not linger there.
-    const room = `${layout} ${mood} ${size}`;
-    if (lastRoom.current !== room) pose.current.goneTo = 1;
-    lastRoom.current = room;
-    const parts = [{ text, box: words[0], angry }];
-    if (sent !== undefined) parts.push({ text: sent, box: words[1], angry: !angry });
-    void renderer.sculpt(parts, innerWidth < 700 ? 1000 : 1280).then((sculpture) => {
-      if (!current) return;
-      pose.current.next = () => {
-        renderer.show(sculpture);
-        host.current?.setAttribute("data-words", "");
-      };
-      pose.current.goneTo = 1;
-    });
-    return () => {
-      current = false;
-    };
-  }, [text, sent, angry, mood, layout, size]);
+    engine.current?.update({ text, sent, heat: scene.heat, flip, served });
+  }, [text, sent, scene.heat, flip, served, level]);
 
   return (
     <>
-    <div ref={host} className="stage" aria-hidden="true">
-      {plain && (
-        <p className="stage-plain" style={{ "--room": roomAt(scene.heat) } as React.CSSProperties}>
-          {text}
-        </p>
-      )}
-    </div>
-    <div ref={cast} className="cast" data-front={layout.endsWith("open")} aria-hidden="true" />
+      <div ref={host} className="stage" data-served={served} aria-hidden="true">
+        {plain && (
+          <div className="stage-plain" data-split={sent !== undefined} data-hot={scene.heat > .45}>
+            <p>{text}</p>
+            {sent !== undefined && <p>{sent}</p>}
+          </div>
+        )}
+      </div>
+      <div ref={cast} className="cast" data-front={!served} aria-hidden="true" />
     </>
   );
 }
