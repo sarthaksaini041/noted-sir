@@ -1,3 +1,4 @@
+import { letteringFont } from "./stage/fonts";
 import type { Pose } from "./stage/creature";
 
 export const percent = (p: number) => `${Math.round(p * 100)}%`;
@@ -70,10 +71,8 @@ async function poster(halves: [Half, Half], flip: boolean) {
   canvas.width = WIDTH;
   canvas.height = HEIGHT * 2 + 70;
   const ctx = canvas.getContext("2d")!;
-  const styles = getComputedStyle(document.body);
-  const ui = styles.fontFamily;
-  const families = halves.map(({ hot }) => styles.getPropertyValue(hot ? "--angry" : "--calm"));
-  await Promise.all(halves.map(({ text }, i) => document.fonts.load(`800 80px ${families[i]}`, text).catch(() => {})));
+  const ui = getComputedStyle(document.body).fontFamily;
+  const families = await Promise.all(halves.map(({ text, hot }) => letteringFont(text, hot)));
   const { photograph } = await import("./stage/creature");
   // If WebGL or the model is unavailable, give the words the whole room
   // and use the site's two-headed icon beside the address.

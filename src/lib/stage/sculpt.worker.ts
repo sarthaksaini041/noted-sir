@@ -251,3 +251,25 @@ self.onmessage = ({ data }: MessageEvent<Job[]>) => {
   const tiles = data.map(({ raster, text, angry }) => sculpt(raster, text, angry));
   self.postMessage(tiles, { transfer: tiles.map((t) => t.buffer) });
 };
+
+/** A repeating sheet of turbulence. The shader samples it at different depths as the room moves. */
+function turbulence() {
+  const pixels = new Uint8ClampedArray(256 * 256);
+  for (let cells = 8; cells <= 128; cells *= 2) {
+    const grid = Float32Array.from({ length: cells * cells }, () => Math.random());
+    const at = (x: number, y: number) => grid[(y % cells) * cells + x % cells];
+    const mix = (a: number, b: number, t: number) => a + (b - a) * t * t * (3 - 2 * t);
+    const weight = 132 * 8 / cells;
+    for (let i = 0; i < pixels.length; i++) {
+      const x = (i % 256) * cells / 256, y = (i >> 8) * cells / 256;
+      const a = Math.floor(x), b = Math.floor(y);
+      const top = mix(at(a, b), at(a + 1, b), x - a);
+      const bottom = mix(at(a, b + 1), at(a + 1, b + 1), x - a);
+      pixels[i] += weight * mix(top, bottom, y - b);
+    }
+  }
+  return pixels;
+}
+
+const sheet = turbulence();
+self.postMessage(sheet, { transfer: [sheet.buffer] });

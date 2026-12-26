@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { preload } from "react-dom";
 import type { Act, Creature } from "@/lib/stage/creature";
 import { forStage, type Box } from "@/lib/stage/raster";
 import { Renderer, roomAt, type Motion, type Sculpture } from "@/lib/stage/renderer";
@@ -342,6 +343,8 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   for (const event of skipEvents) addEventListener(event, skip, { capture: true, passive: true });
   addEventListener("pointermove", watch, { passive: true });
   canvas.addEventListener("webglcontextlost", fail);
+  // Let the controls hydrate before the model competes for bandwidth.
+  preload("/mascot.glb", { as: "fetch", crossOrigin: "anonymous" });
   import("@/lib/stage/creature").then(({ Creature }) => {
     if (stopped) return;
     creature = new Creature(body);

@@ -1,13 +1,11 @@
 "use client";
 import { useCallback, useRef, useState } from "react";
-import { preload } from "react-dom";
 import { Call, type Practice } from "./Call";
 import { Decode } from "./Decode";
 import { DEMO, Say } from "./Say";
 import { Stage, type Scene } from "./Stage";
 
 export function App({ callEnabled }: { callEnabled: boolean }) {
-  preload("/mascot.glb", { as: "fetch", crossOrigin: "anonymous" });
   const [tab, setTab] = useState<"say" | "decode">("say");
   const [scene, setScene] = useState<Scene>(DEMO[0]);
   const [practice, setPractice] = useState<Practice | null>(null);

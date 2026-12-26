@@ -19,7 +19,7 @@ import "./globals.css";
 const ui = Funnel_Display({ subsets: ["latin"], variable: "--ui" });
 const hard = Anek_Latin({ subsets: ["latin"], weight: "800", variable: "--hard" });
 // Baloo is drawn for every script the app speaks. Browsers download only the scripts on the page.
-const round = Baloo_2({ subsets: ["latin", "devanagari"], variable: "--round" });
+const round = Baloo_2({ subsets: ["latin"], variable: "--round" });
 const bangla = Baloo_Da_2({ subsets: ["bengali"], variable: "--bangla", preload: false });
 const gujarati = Baloo_Bhai_2({ subsets: ["gujarati"], variable: "--gujarati", preload: false });
 const gurmukhi = Baloo_Paaji_2({ subsets: ["gurmukhi"], variable: "--gurmukhi", preload: false });

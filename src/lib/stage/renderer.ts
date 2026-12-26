@@ -1,3 +1,4 @@
+import { letteringFont } from "./fonts";
 import { rasterize, type Box, type Part } from "./raster";
 import { FRAGMENT, VERTEX } from "./shader";
 
@@ -21,41 +22,6 @@ export type Sculpture = Tile[];
 
 /** 0 is the calm room, 1 is the angry one. */
 export const roomAt = (heat: number) => Math.min(1, Math.max(0, (heat - 0.2) / 0.5));
-
-// Each Indic block spans 128 code points, in order from Devanagari through Malayalam.
-const SCRIPT_FONTS = ["round", "bangla", "gurmukhi", "gujarati", "odia", "tamil", "telugu", "kannada", "malayalam"];
-async function withFonts(part: Omit<Part, "family">, style: CSSStyleDeclaration): Promise<Part> {
-  const stack = style.getPropertyValue(part.angry ? "--angry" : "--calm");
-  const faces = new Set<string>();
-  for (const ch of part.text) {
-    const font = SCRIPT_FONTS[(ch.charCodeAt(0) - 0x900) >> 7];
-    if (font) faces.add(style.getPropertyValue("--" + font).split(",")[0].trim());
-  }
-  // With a long CSS fallback list, a Latin punctuation mark can satisfy fonts.load
-  // while the face needed by the rest of the line is still being fetched.
-  const family = [...faces, stack].join(", ");
-  await Promise.all([...faces, stack].map((f) => document.fonts.load(`800 80px ${f}`, part.text).catch(() => {})));
-  return { ...part, family };
-}
-
-/** A repeating sheet of turbulence. The shader samples it at different depths as the room moves. */
-function turbulence() {
-  const pixels = new Uint8ClampedArray(256 * 256);
-  for (let cells = 8; cells <= 128; cells *= 2) {
-    const grid = Float32Array.from({ length: cells * cells }, () => Math.random());
-    const at = (x: number, y: number) => grid[(y % cells) * cells + x % cells];
-    const mix = (a: number, b: number, t: number) => a + (b - a) * t * t * (3 - 2 * t);
-    const weight = 132 * 8 / cells;
-    for (let i = 0; i < pixels.length; i++) {
-      const x = (i % 256) * cells / 256, y = (i >> 8) * cells / 256;
-      const a = Math.floor(x), b = Math.floor(y);
-      const top = mix(at(a, b), at(a + 1, b), x - a);
-      const bottom = mix(at(a, b + 1), at(a + 1, b + 1), x - a);
-      pixels[i] += weight * mix(top, bottom, y - b);
-    }
-  }
-  return pixels;
-}
 
 /** Draw the room once and shade just the two small patches that contain words. */
 export class Renderer {
@@ -95,9 +61,17 @@ export class Renderer {
     };
     this.tiles = [texture(gl.CLAMP_TO_EDGE), texture(gl.CLAMP_TO_EDGE)];
     this.noise = texture(gl.REPEAT);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 256, 0, gl.RED, gl.UNSIGNED_BYTE, turbulence());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([128]));
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     this.worker = new Worker(new URL("./sculpt.worker.ts", import.meta.url), { type: "module" });
+    this.pending = new Promise((resolve, reject) => {
+      this.worker.onerror = reject;
+      this.worker.onmessage = ({ data }) => {
+        gl.bindTexture(gl.TEXTURE_2D, this.noise);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 256, 0, gl.RED, gl.UNSIGNED_BYTE, data);
+        resolve();
+      };
+    });
   }
 
   resize(width: number, height: number) {
@@ -110,8 +84,7 @@ export class Renderer {
     const id = ++this.generation;
     const { width: w, height: h } = this;
     const scale = detail / Math.max(w, h);
-    const style = getComputedStyle(document.body);
-    const set = await Promise.all(parts.map((p) => withFonts(p, style)));
+    const set = await Promise.all(parts.map(async (p) => ({ ...p, family: await letteringFont(p.text, p.angry) })));
     await this.pending;
     if (id !== this.generation) return [];
     const jobs = set.map((p) => ({ ...p, ...rasterize(p, Math.round(w * scale), Math.round(h * scale)) }));
