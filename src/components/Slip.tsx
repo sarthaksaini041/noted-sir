@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { beforeAfter, download, followUp, percent } from "@/lib/card";
 import { LANGUAGES } from "@/lib/languages";
 import { formOf, problem, request } from "@/lib/request";
@@ -12,18 +12,68 @@ const TONES: { id: Tone; label: string }[] = [
   { id: "final", label: "Last warning" },
 ];
 
-type Message = { headline: string; text: string; english: string; fight: number; invented: number; back: string; same: number; edited: boolean };
+type Message = {
+  headline: string;
+  text: string;
+  english: string;
+  fight: number;
+  invented: number;
+  back: string;
+  same: number;
+  edited: boolean;
+};
 type Score = { fight: number; invented: number };
 type Props = {
   rant: string;
   result: Filtered;
   recipient: string;
   recipientLabel: string;
+  onPractice?: (call: { recipient: string; message: string; lang: string }) => void;
   onShow: (text: string, fight: number) => void;
 };
 
+function ToneSwitch({ tone, choose }: { tone: Tone; choose: (tone: Tone) => void }) {
+  const index = TONES.findIndex((t) => t.id === tone);
+  function slide(e: PointerEvent<HTMLFieldSetElement>) {
+    const bounds = e.currentTarget.getBoundingClientRect();
+    const at = Math.min(2, Math.max(0, Math.floor((3 * (e.clientX - bounds.left)) / bounds.width)));
+    if (at !== index) choose(TONES[at].id);
+    e.currentTarget.querySelectorAll("input")[at].focus({ preventScroll: true });
+  }
+
+  return (
+    <fieldset
+      className="tones"
+      style={{ "--stop": index } as CSSProperties}
+      onPointerDown={(e) => {
+        if (!e.isPrimary || e.button !== 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        slide(e);
+      }}
+      onPointerMove={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) slide(e);
+      }}
+    >
+      <legend className="sr">Tone of your message</legend>
+      {TONES.map((t) => (
+        <label key={t.id}>
+          <input type="radio" name="tone" checked={tone === t.id} onChange={() => choose(t.id)} />
+          <span>{t.label}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function silence(sound: HTMLAudioElement | null) {
+  if (!sound) return;
+  sound.pause();
+  URL.revokeObjectURL(sound.src);
+}
+
 /** The message you can really send: edit it, translate it, hear it, test it, send it. */
-export function Slip({ rant, result, recipient, recipientLabel, onShow }: Props) {
+export function Slip({ rant, result, recipient, recipientLabel, onShow, onPractice }: Props) {
   const [tone, setTone] = useState<Tone>("polite");
   const [lang, setLang] = useState("spoken");
   const [gender, setGender] = useState<"Male" | "Female">("Male");
@@ -38,14 +88,19 @@ export function Slip({ rant, result, recipient, recipientLabel, onShow }: Props)
   const [voice, setVoice] = useState<File | null>(null);
   const [booth, setBooth] = useState(false);
   const [copied, setCopied] = useState(false);
-  const scoring = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const [playing, setPlaying] = useState("");
+  const [translationError, setTranslationError] = useState("");
   const ticket = useRef(0);
+  const clipboard = useRef(0);
   const audio = useRef<HTMLAudioElement | null>(null);
 
   const key = lang === "spoken" ? `${tone}:spoken` : `${tone}:${lang}:${gender}`;
   const spoken = messages[`${tone}:spoken`];
   const message = messages[key];
   const shown = message ?? spoken;
+  const waiting = !message;
+  const empty = waiting || !shown.text.trim();
 
   // Typing should not redraw the lettering on every key.
   useEffect(() => {
@@ -53,22 +108,43 @@ export function Slip({ rant, result, recipient, recipientLabel, onShow }: Props)
     return () => clearTimeout(timer);
   }, [onShow, shown.headline, shown.text, shown.fight, shown.edited]);
   useEffect(() => {
-    audio.current?.pause();
+    setPlaying("");
+    setBusy("");
     setCopied(false);
     setError("");
-  }, [key]);
-  useEffect(
-    () => () => {
-      audio.current?.pause();
-      clearTimeout(scoring.current);
-    },
-    [],
-  );
+    setReply(null);
+    return () => {
+      ticket.current++;
+      clipboard.current++;
+      silence(audio.current);
+      audio.current = null;
+    };
+  }, [key, shown.text]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2100);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  useEffect(() => {
+    function hide() {
+      if (!document.hidden) return;
+      ticket.current++;
+      clipboard.current++;
+      silence(audio.current);
+      audio.current = null;
+      setPlaying("");
+      setBusy("");
+    }
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, []);
 
   useEffect(() => {
     if (message) return;
     let current = true;
-    setBusy("translate");
+    setTranslationError("");
     request<{ message: string; back: string; same: number }>("translate", {
       message: spoken.edited ? spoken.text : spoken.english,
       isEnglish: !spoken.edited,
@@ -76,204 +152,276 @@ export function Slip({ rant, result, recipient, recipientLabel, onShow }: Props)
       gender,
     })
       .then((r) => {
-        if (current) setMessages((all) => ({ ...all, [key]: { ...spoken, text: r.message, back: r.back, same: r.same, edited: false } }));
+        if (current)
+          setMessages((all) => ({
+            ...all,
+            [key]: { ...spoken, text: r.message, back: r.back, same: r.same, edited: false },
+          }));
       })
       .catch((e) => {
         if (!current) return;
         setLang("spoken");
-        // After the language resets, so the reset does not wipe the explanation.
-        setTimeout(() => setError(problem(e)));
-      })
-      .finally(() => current && setBusy(""));
+        setTranslationError(problem(e));
+      });
     return () => {
       current = false;
     };
   }, [message, spoken, lang, gender, key]);
 
   function edit(text: string) {
-    const id = ++ticket.current;
-    setCopied(false);
+    setTranslationError("");
     setMessages((all) => {
       const next = { ...all, [key]: { ...shown, text, headline: "", back: "", same: 1, edited: true } };
       // A changed original makes its translations out of date.
-      if (lang === "spoken") for (const k of Object.keys(next)) if (k.startsWith(`${tone}:`) && k !== key) delete next[k];
+      if (lang === "spoken")
+        for (const k of Object.keys(next)) if (k.startsWith(`${tone}:`) && k !== key) delete next[k];
       return next;
     });
-    clearTimeout(scoring.current);
-    if (!text.trim()) return;
-    scoring.current = setTimeout(async () => {
+  }
+
+  useEffect(() => {
+    if (!message?.edited || !message.text.trim()) return;
+    let current = true;
+    const timer = setTimeout(async () => {
       try {
-        const score = await request<Score>("score", { recipient, rant, message: text });
-        if (id === ticket.current)
-          setMessages((all) => (all[key] ? { ...all, [key]: { ...all[key], ...score } } : all));
+        const score = await request<Score>("score", { recipient, rant, message: message.text });
+        if (current) setMessages((all) => ({ ...all, [key]: { ...all[key], ...score } }));
       } catch {
         // The meter keeps its last value. Editing still works.
       }
-    }, 300);
-  }
+    }, 450);
+    return () => {
+      clearTimeout(timer);
+      current = false;
+    };
+  }, [key, message?.edited, message?.text, recipient, rant]);
 
-  async function run(name: string, task: () => Promise<void>) {
+  async function run(name: string, task: (active: () => boolean) => Promise<void>) {
+    if (busy || empty) return;
+    const id = ++ticket.current;
+    const active = () => ticket.current === id;
     setBusy(name);
     setError("");
+    setTranslationError("");
     try {
-      await task();
+      await task(active);
     } catch (e) {
-      setError(problem(e));
+      if (active()) setError(problem(e));
     } finally {
-      setBusy("");
+      if (active()) setBusy("");
     }
   }
 
-  const play = (clip: File | null) =>
-    run(clip ? "mine" : "speak", async () => {
-      audio.current?.pause();
+  function play(clip: File | null) {
+    const name = clip ? "mine" : "speak";
+    silence(audio.current);
+    audio.current = null;
+    setPlaying("");
+    if (playing === name) return;
+    void run(name, async (active) => {
       const sound = await request<Blob>(
         "speak",
         formOf({ message: shown.text, lang: lang === "spoken" ? undefined : lang, voice: clip ?? undefined }),
       );
-      const url = URL.createObjectURL(sound);
-      audio.current = new Audio(url);
-      audio.current.onended = () => URL.revokeObjectURL(url);
-      await audio.current.play();
+      if (!active() || document.hidden) return;
+      const player = new Audio(URL.createObjectURL(sound));
+      audio.current = player;
+      const done = () => {
+        silence(player);
+        if (audio.current === player) {
+          audio.current = null;
+          setPlaying("");
+        }
+      };
+      player.onended = done;
+      try {
+        await player.play();
+        if (audio.current === player) setPlaying(name);
+      } catch {
+        done();
+        throw new Error("That audio wouldn’t play. Try again.");
+      }
     });
+  }
+
+  // Copy remains available during slow audio, reply and image requests.
+  async function copy() {
+    const id = ++clipboard.current;
+    setError("");
+    try {
+      await navigator.clipboard.writeText(shown.text);
+      if (id === clipboard.current) setCopied(true);
+    } catch {
+      if (id !== clipboard.current) return;
+      editor.current?.focus();
+      editor.current?.select();
+      setError("Copy was blocked. The message is selected so you can copy it yourself.");
+    }
+  }
 
   const picture = () =>
-    run("picture", async () => {
+    run("picture", async (active) => {
       const file = await beforeAfter({ text: rant, fight: result.fight }, shown);
+      if (!active()) return;
       if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] }))
         await navigator.share({ files: [file] }).catch(() => {});
       else download(file);
     });
 
-  const waiting = busy === "translate";
-  const empty = !shown.text.trim();
-
   return (
     <section className="slip" aria-label="Your message" aria-busy={waiting}>
-        <p className="chance" aria-live="polite">
-          <strong>{percent(shown.fight)}</strong> chance of a fight
-        </p>
-        <fieldset className="tones">
-          <legend className="sr">How hard should it be?</legend>
-          {TONES.map((t) => (
-            <label key={t.id}>
-              <input type="radio" name="tone" checked={tone === t.id} onChange={() => setTone(t.id)} />
-              <span>{t.label}</span>
-            </label>
-          ))}
-        </fieldset>
-        <label className="sr" htmlFor="message">
-          Message to {recipientLabel}
-        </label>
-        <textarea
-          id="message"
-          value={shown.text}
-          readOnly={waiting}
-          maxLength={1000}
-          onChange={(e) => edit(e.target.value)}
-          rows={3}
-          lang={lang === "spoken" ? undefined : lang}
-        />
-        {shown.back && <p className="back">“{shown.back}”</p>}
-        {shown.same < 0.5 && (
-          <p className="careful" role="status">
-            The translation may have changed your meaning.
-          </p>
-        )}
-        {shown.invented > 0.75 && (
-          <p className="careful" role="status">
-            You never said some of this. Check it.
-          </p>
-        )}
-        <div className="pickers">
-          <label>
-            In{" "}
-            <select value={lang} onChange={(e) => setLang(e.target.value)}>
-              <option value="spoken">my own words</option>
-              {LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.name}
-                </option>
-              ))}
-            </select>
+      <p className="chance" aria-live="polite" aria-atomic="true">
+        <strong key={tone + shown.fight} style={{ "--fight": shown.fight } as CSSProperties}>
+          {percent(shown.fight)}
+        </strong>
+        <span>
+          chance of a fight <small>Original rant {percent(result.fight)}</small>
+        </span>
+      </p>
+      <ToneSwitch tone={tone} choose={setTone} />
+      <div className="delivery">
+        <div className="paper" data-copied={copied}>
+          <label className="sr" htmlFor="message">
+            Message to {recipientLabel}
           </label>
-          {lang !== "spoken" && lang !== "en-IN" && (
+          <textarea
+            ref={editor}
+            id="message"
+            value={shown.text}
+            readOnly={waiting}
+            maxLength={1000}
+            onChange={(e) => edit(e.target.value)}
+            rows={3}
+            lang={lang === "spoken" ? undefined : lang}
+          />
+          {waiting && <p role="status">Translating…</p>}
+          {shown.back && <p className="back">“{shown.back}”</p>}
+          {shown.same < 0.5 && (
+            <p className="careful" role="status">
+              The translation may have changed your meaning.
+            </p>
+          )}
+          {shown.invented > 0.75 && (
+            <p className="careful" role="status">
+              You never said some of this. Check it.
+            </p>
+          )}
+          <div className="pickers">
             <label>
-              from{" "}
-              <select value={gender} onChange={(e) => setGender(e.target.value as "Male" | "Female")}>
-                <option value="Male">a man</option>
-                <option value="Female">a woman</option>
+              In{" "}
+              <select value={lang} onChange={(e) => setLang(e.target.value)}>
+                <option value="spoken">my own words</option>
+                {LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.name}
+                  </option>
+                ))}
               </select>
             </label>
-          )}
+            {lang !== "spoken" && lang !== "en-IN" && (
+              <label>
+                from{" "}
+                <select value={gender} onChange={(e) => setGender(e.target.value as "Male" | "Female")}>
+                  <option value="Male">a man</option>
+                  <option value="Female">a woman</option>
+                </select>
+              </label>
+            )}
+          </div>
+
+          <div className="send">
+            <button className="button copy" disabled={empty} onClick={copy} aria-live="polite">
+              {copied ? "Copied. Crisis averted." : "Copy message"}
+              <svg
+                viewBox="0 0 24 24"
+                width="1.2em"
+                height="1.2em"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                aria-hidden="true"
+              >
+                {copied ? <path d="M3 12l6 6L21 5" /> : <path d="M8 8h13v13H8zM3 16V3h13" />}
+              </svg>
+            </button>
+            {onPractice && (
+              <button
+                className="text-button"
+                disabled={empty}
+                onClick={() => onPractice({ recipient, message: shown.text, lang })}
+              >
+                Practise the call
+              </button>
+            )}
+          </div>
         </div>
-
-      {error && <p className="problem" role="alert">{error}</p>}
-
-      <div className="row">
-        <a
-          className="button"
-          aria-disabled={empty || waiting}
-          href={empty || waiting ? undefined : `https://wa.me/?text=${encodeURIComponent(shown.text)}`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          WhatsApp it
-        </a>
-        <button
-          className="text-button"
-          disabled={empty || waiting}
-          onClick={() => run("copy", async () => {
-            await navigator.clipboard.writeText(shown.text);
-            setCopied(true);
-          })}
-        >
-          {copied ? "Copied" : "Copy"}
-        </button>
-        <button className="text-button" disabled={!!busy || empty} onClick={() => play(null)}>
-          {busy === "speak" ? "Warming up…" : "Hear it"}
-        </button>
       </div>
 
-      <details className="more">
-        <summary>More</summary>
-        <div className="row">
-        <button className="text-button" disabled={!!busy || empty} onClick={() => (voice ? play(voice) : setBooth(true))}>
-          {busy === "mine" ? "Clearing your throat…" : "In my voice"}
+      {(error || translationError) && (
+        <p className="problem" role="alert">
+          {error || translationError}
+        </p>
+      )}
+      <div className="audition">
+        <button className="text-button" disabled={!!busy || empty} onClick={() => play(null)}>
+          {busy === "speak" ? "Warming up…" : playing === "speak" ? "Stop audio" : "Hear it"}
+        </button>
+        <button
+          className="text-button"
+          disabled={!!busy || empty}
+          onClick={() => (voice ? play(voice) : setBooth(true))}
+        >
+          {busy === "mine" ? "Clearing your throat…" : playing === "mine" ? "Stop my voice" : "In my voice"}
         </button>
         <button
           className="text-button"
           disabled={!!busy || empty}
           onClick={() =>
-            run("reply", async () => {
-              const r = await request<{ reply: string }>("reply", { recipient, message: shown.text });
-              setReply({ to: shown.text, text: r.reply });
-            })
+            reply
+              ? setReply(null)
+              : run("reply", async (active) => {
+                  const r = await request<{ reply: string }>("reply", { recipient, message: shown.text });
+                  if (active()) setReply({ to: shown.text, text: r.reply });
+                })
           }
         >
-          {busy === "reply" ? "They're typing…" : "What will they reply?"}
+          {busy === "reply" ? "They’re typing…" : reply ? "Hide reply" : "What will they reply?"}
         </button>
-        <button className="text-button" disabled={!!busy || empty} onClick={picture}>
-          Before and after
-        </button>
-        <button className="text-button" onClick={() => followUp(recipientLabel)}>
-          Remind me tomorrow
-        </button>
-        <a
-          className="text-button"
-          aria-disabled={empty || waiting}
-          href={empty || waiting ? undefined : `mailto:?body=${encodeURIComponent(shown.text)}`}
-        >
-          Email
-        </a>
-        </div>
-      </details>
+      </div>
 
       {reply && reply.to === shown.text && (
         <p className="reply" role="status">
-          <b>They might say:</b> {reply.text}
+          <b>They might say</b> “{reply.text}”
         </p>
       )}
+
+      <details className="more">
+        <summary>Share or save</summary>
+        <div className="row">
+          <a
+            className="text-button"
+            aria-disabled={empty}
+            href={empty ? undefined : `https://wa.me/?text=${encodeURIComponent(shown.text)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            WhatsApp
+          </a>
+          <a
+            className="text-button"
+            aria-disabled={empty}
+            href={empty ? undefined : `mailto:?body=${encodeURIComponent(shown.text)}`}
+          >
+            Email
+          </a>
+          <button className="text-button" disabled={!!busy || empty} onClick={picture}>
+            Before and after
+          </button>
+          <button className="text-button" onClick={() => followUp(recipientLabel)}>
+            Remind me tomorrow
+          </button>
+        </div>
+      </details>
       {booth && (
         <VoiceBooth
           onClose={() => setBooth(false)}

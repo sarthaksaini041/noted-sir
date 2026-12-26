@@ -46,6 +46,7 @@ type Props = {
   onForget: () => void;
   onScene: (scene: Scene) => void;
   onLayout: (layout: string) => void;
+  onPractice?: (call: { recipient: string; message: string; lang: string }) => void;
 };
 
 const lastWords = (text: string) => text.trim().split(/\s+/).slice(-7).join(" ");
@@ -123,7 +124,7 @@ function Chewing({ level, cancel }: { level: RefObject<number>; cancel: () => vo
   );
 }
 
-export function Say({ level, replyingTo, onForget, onScene, onLayout }: Props) {
+export function Say({ level, replyingTo, onForget, onScene, onLayout, onPractice }: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [who, setWho] = useState("my boss");
   const [other, setOther] = useState("");
@@ -378,6 +379,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout }: Props) {
             recipient={recipient}
             recipientLabel={recipient}
             onShow={show}
+            onPractice={onPractice}
           />
           {result.serious > 0.6 && (
             <p className="serious">
