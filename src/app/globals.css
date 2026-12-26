@@ -54,12 +54,37 @@ h1:focus-visible { outline: none; }
 }
 
 body { position: relative; }
-.app { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
-nav { color: #fff; display: flex; align-items: baseline; gap: 1.6rem; padding: 1.1rem var(--side) 0; --side: clamp(1.1rem, 3vw, 2.6rem); }
-nav strong { font-weight: 800; font-size: 1.25rem; margin-right: auto; }
-nav button { background: none; border: 0; padding: 0.4rem 0; font-size: 1.15rem; font-weight: 500; transition: font-weight 0.35s; }
+.app { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
+nav {
+  color: white; display: flex; align-items: center; justify-content: space-between;
+  padding: clamp(.55rem, 1.5dvh, 1rem) var(--side) 0;
+}
+nav strong { font: 800 clamp(1.55rem, 2.2vw, 2.1rem)/1 var(--hard); letter-spacing: -.045em; }
+nav strong span { font-family: var(--round); }
+.modes { display: grid; grid-template-columns: 1fr 1fr; position: relative; margin-right: -.6rem; }
+.modes::after {
+  content: ""; position: absolute; pointer-events: none; bottom: .16rem; left: 12.5%; width: 25%; height: 3px;
+  background: currentColor; transition: transform .48s cubic-bezier(.22,.76,.21,1.2);
+}
+.modes[data-tab="decode"]::after { transform: translateX(200%); }
+nav button {
+  background: transparent; border: 0; padding: 0 .6rem; min-height: 44px;
+  font-size: clamp(1rem, 1.4vw, 1.25rem); font-weight: 600; transition: transform .18s ease;
+}
 nav button[aria-pressed="true"] { font-weight: 800; }
-main { display: grid; }
+nav button:hover { transform: translateY(-2px); }
+nav button:active { transform: translateY(1px); }
+nav button:focus-visible { outline-color: white; outline-offset: 0; }
+main { display: grid; min-width: 0; }
+
+/* Leave a clear strip of counter under the claws when the composer is open. */
+@media (min-width: 56.01rem) {
+  [data-mode="say"] .open:has(textarea) { row-gap: 2rem; }
+  [data-mode="say"] .open:has(textarea) [data-stage-hole] { position: relative; }
+  [data-mode="say"] .open:has(textarea) [data-stage-hole]::after {
+    content: ""; position: absolute; inset: 100% 0 auto; height: 2rem; background: white;
+  }
+}
 
 /* Nothing filtered yet: the mascot leans over a white counter with everything you need on it */
 .open { display: grid; grid-template-rows: minmax(0, 1fr) auto; }

@@ -1,10 +1,12 @@
 "use client";
 import { useCallback, useRef, useState } from "react";
+import { preload } from "react-dom";
 import { Decode } from "./Decode";
 import { DEMO, Say } from "./Say";
 import { Stage, type Scene } from "./Stage";
 
 export function App() {
+  preload("/mascot.glb", { as: "fetch", crossOrigin: "anonymous" });
   const [tab, setTab] = useState<"say" | "decode">("say");
   const [scene, setScene] = useState<Scene>(DEMO[0]);
   const [layout, setLayout] = useState("open");
@@ -12,18 +14,27 @@ export function App() {
   const level = useRef(0);
   const forget = useCallback(() => setReplyingTo(""), []);
 
+  function turn(to: typeof tab) {
+    if (to === tab) return;
+    setLayout("open");
+    setTab(to);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
   return (
     <>
       <Stage scene={scene} level={level} layout={`${tab}-${layout}`} />
-      <div className="app" data-layout={layout}>
+      <div className="app" data-layout={layout} data-mode={tab}>
         <nav aria-label="Main">
-          <strong>Noted, Sir</strong>
-          <button aria-pressed={tab === "say"} onClick={() => setTab("say")}>
-            Rant
-          </button>
-          <button aria-pressed={tab === "decode"} onClick={() => setTab("decode")}>
-            Decode
-          </button>
+          <strong>Noted, <span>Sir</span></strong>
+          <div className="modes" data-tab={tab}>
+            <button aria-pressed={tab === "say"} onClick={() => turn("say")}>
+              Rant
+            </button>
+            <button aria-pressed={tab === "decode"} onClick={() => turn("decode")}>
+              Decode
+            </button>
+          </div>
         </nav>
         <main>
           {tab === "say" ? (
@@ -34,7 +45,7 @@ export function App() {
               onLayout={setLayout}
               onReply={(message) => {
                 setReplyingTo(message);
-                setTab("say");
+                turn("say");
               }}
             />
           )}
