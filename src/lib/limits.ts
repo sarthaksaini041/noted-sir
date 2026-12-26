@@ -8,6 +8,7 @@ import { getCache } from "@vercel/functions";
  * One spoken rant is about 30 points.
  */
 export const ROUTES = {
+  call: { calls: 2, points: 150 },
   filter: { calls: 15, points: 10 },
   hear: { calls: 15, points: 3 },
   listen: { calls: 120, points: 1 },
