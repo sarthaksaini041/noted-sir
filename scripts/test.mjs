@@ -2,11 +2,15 @@
 import { spawn } from "node:child_process";
 import { calls, fake } from "./fake-sarvam.mjs";
 
-const PORT = 3190;
+const PORT = Number(process.env.TEST_PORT) || 3190;
 const BASE = `http://localhost:${PORT}`;
 await new Promise((r) => fake.listen(0, r));
 const app = spawn("node_modules/.bin/next", ["start", "-p", PORT], {
-  env: { ...process.env, SARVAM_BASE_URL: `http://localhost:${fake.address().port}`, SARVAM_API_KEY: "fake", SITE_POINTS_PER_DAY: "900" },
+  env: {
+    ...process.env, SARVAM_BASE_URL: `http://localhost:${fake.address().port}`, SARVAM_API_KEY: "fake",
+    SARVAM_AGENT_ORG_ID: "org", SARVAM_AGENT_WORKSPACE_ID: "workspace", SARVAM_AGENT_APP_ID: "practice",
+    SARVAM_AGENT_API_KEY: "agent-only", SITE_POINTS_PER_DAY: "1500",
+  },
   stdio: "ignore",
 });
 let failed = 0;
@@ -69,6 +73,29 @@ try {
   r = await post("decode", { message: "Noted." }, "2.1.1.1", { origin: BASE });
   check("old browsers on this site still work", r.status === 200, r);
 
+  // The browser cannot supply a different agent, query or API key to the signer.
+  before = calls.length;
+  const start = { interaction_type: "call" };
+  r = await post("call", start, "2.2.1.1", { "sec-fetch-site": "cross-site" });
+  check("calls require the same origin", r.status === 403);
+  r = await post("call", { ...start, app_id: "other" }, "2.2.1.1");
+  check("calls reject app overrides", r.status === 400);
+  r = await post("call?version=42", start, "2.2.1.1");
+  check("calls reject query overrides", r.status === 400);
+  r = await post("call", start, "2.2.1.1");
+  check("calls have a separate burst limit", r.status === 429 && calls.length === before);
+  const ticket = await fetch(`${BASE}/api/call`, {
+    method: "POST", body: JSON.stringify(start),
+    headers: { "sec-fetch-site": "same-origin", "x-real-ip": "2.2.1.2", "x-api-key": "ignored" },
+  });
+  const signed = await ticket.json();
+  check("signs only the configured call", ticket.ok && calls.length === before + 1
+    && signed.url?.startsWith(`ws://localhost:${fake.address().port}/practice/`));
+  check("only a non-cacheable ticket reaches the browser", Object.keys(signed).join() === "url"
+    && !signed.url.includes("agent-only") && ticket.headers.get("cache-control")?.includes("no-store"));
+  r = await post("call", { interaction_type: "chat" }, "2.2.1.2");
+  check("calls reject chat requests", r.status === 400 && calls.length === before + 1);
+
   // Ten-minute limit, with everything arriving at once. Empty messages count but cost no Sarvam call.
   let all = await Promise.all(Array.from({ length: 30 }, () => post("reply", { message: "" }, "3.1.1.1")));
   check("a burst stops at the route limit", count(all, 400) === 10 && count(all, 429) === 20, all.map((x) => x.status));
@@ -80,7 +107,7 @@ try {
   r = await post("reply", { message: "" }, "2001:db8:1:3::1");
   check("the next IPv6 block is somebody else", r.status === 400, r);
 
-  // Daily limits: one visitor first, then the whole site (900 points in this test)
+  // Daily limits: one visitor first, then the whole site (1500 points in this test)
   all = [];
   for (const [path, times] of [["filter", 15], ["decode", 15], ["hear", 15], ["speak", 15], ["listen", 120], ["score", 100], ["translate", 25]])
     all.push(...(await Promise.all(Array.from({ length: times }, () => post(path, {}, "4.1.1.1")))));
