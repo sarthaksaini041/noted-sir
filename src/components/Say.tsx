@@ -31,7 +31,7 @@ const EXAMPLES = [
 ];
 /** What you say on one side, what they get on the other. The first screen explains the app by itself. */
 export const DEMO: Scene[] = [
-  { text: "Boss pagal hai kya?!", sent: "Noted, sir.", heat: 0.95 },
+  { text: "Boss pagal hai yaar!", sent: "Noted, sir.", heat: 0.95 },
   { text: "Paise kab dega?!", sent: "Gentle reminder", heat: 0.95 },
   { text: "முடியாது போடா!", sent: "Let me check, ma’am", heat: 0.95 },
 ];

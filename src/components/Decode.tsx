@@ -290,7 +290,7 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
           {note && <p className="small">{note}</p>}
           {error && <p className="problem" role="alert">{error}</p>}
           <div className="row">
-            <button className="button" onClick={() => onReply(answer.message)}>Answer them</button>
+            <button className="button" onClick={() => onReply(answer.message)}>Rant back</button>
             <button className="text-button" disabled={sharing} onClick={() => picture(answer)}>
               {sharing ? "Making picture…" : "Share picture"}
             </button>
