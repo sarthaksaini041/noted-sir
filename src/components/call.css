@@ -8,11 +8,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: clamp(2.7rem, 7dvh, 4rem) clamp(1.2rem, 4vw, 4rem) clamp(1.4rem, 4dvh, 3rem);
+  padding: clamp(2.7rem, 7dvh, 4rem) var(--side) clamp(1.4rem, 4dvh, 3rem);
   background: white;
 }
 .call-counter h1 {
-  font-size: clamp(1.6rem, 3vw, 3rem);
+  font-size: clamp(1.45rem, 2.7vw, 2.5rem);
+  letter-spacing: -0.035em;
   line-height: 1.1;
   font-weight: 800;
   overflow-wrap: anywhere;

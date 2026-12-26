@@ -368,7 +368,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
 
   if (phase === "served" && result)
     return (
-      <div className="served" hidden={practising}>
+      <div className="served" inert={practising}>
         <div className="hole" data-stage-hole={practising ? undefined : ""} />
         <div className="panel rant-result">
           <h1 ref={heading} tabIndex={-1} className="sr">
@@ -408,13 +408,13 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
       <div ref={dock} className="dock" data-phase={phase} style={{ "--heat": heat } as CSSProperties}>
         {(phase === "idle" || typing) && (
           <>
-            <h1>
-              Rant in any Indian language. <span>Get a message you can send.</span>
-            </h1>
+            <h1>{replyingTo ? "What do you want to say back?" : (
+              <>Rant in any Indian language. <span>Get a message you can send.</span></>
+            )}</h1>
             <div className="choose">
               {replyingTo && (
                 <p className="answering">
-                  Answering “{replyingTo.slice(0, 60)}
+                  They wrote “{replyingTo.slice(0, 60)}
                   {replyingTo.length > 60 ? "…" : ""}”{" "}
                   <button className="link" onClick={onForget}>
                     Forget it

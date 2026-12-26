@@ -2,7 +2,6 @@
 .sentence input { border: 0; border-bottom: 2px solid; background: none; width: 100%; margin-top: 0.5rem; display: block; font-weight: 700; border-radius: 0; }
 .sentence input::placeholder { color: inherit; opacity: 0.75; }
 .button.huge { display: flex; justify-content: space-between; width: 100%; padding: 1.35rem 1.6rem; font-size: clamp(1.9rem, 3.2vw, 3rem); font-weight: 800; line-height: 1; text-align: left; }
-.time { font-variant-numeric: tabular-nums; }
 .careful { margin-top: 0.7rem; font-weight: 700; color: #c01400; }
 .serious { background: var(--ink); color: #fff; padding: 1rem 1.2rem; margin-top: 1rem; }
 .booth { width: min(36rem, calc(100vw - 2rem)); border: 0; background: #fff; color: var(--ink); padding: clamp(1.4rem, 4vw, 2.4rem); }
@@ -17,7 +16,6 @@
   padding-top: clamp(2.5rem, 5dvh, 3.25rem);
   padding-bottom: clamp(1rem, 2.8dvh, 2rem);
 }
-.rant .dock h1 { max-width: 16em; line-height: 1.07; letter-spacing: -0.035em; }
 .rant .dock h1 span { display: block; }
 .rant .choose { min-width: 0; overflow-wrap: anywhere; }
 .rant .sentence { font-size: clamp(1.2rem, 1.65vw, 1.5rem); margin-bottom: 0.8rem; }
@@ -30,9 +28,6 @@
 .others { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-top: 0.35rem; font-size: 1.18rem; }
 .rant .link, .rant .text-button, .slip .text-button { min-height: 44px; }
 .rant .dock > .live-control { justify-self: start; }
-@media (min-width: 56.01rem) {
-  .rant .dock[data-phase="typing"] { padding-top: max(3.75rem, 6.8dvh); }
-}
 .rant form { gap: 0 1.2rem; }
 .rant textarea { font-weight: calc(350 + 450 * var(--heat)); line-height: 1.3; background: #f3f1ef; }
 .rant form .button:not(:disabled) span, .rant .tremble {
@@ -106,7 +101,7 @@
 .rant-return { margin-top: 1.5rem; }
 @media (max-width: 56rem) {
   .rant .dock { min-height: 18rem; padding-top: 2.6rem; gap: 0.75rem; }
-  .rant .dock h1 { max-width: 22em; font-size: clamp(1.45rem, 5.8vw, 2rem); text-wrap: pretty; }
+  .rant .dock:is([data-phase="permission"], [data-phase="working"]) { align-content: center; }
   .rant .sentence { margin-bottom: 0.65rem; }
   .rant .huge { padding: 1rem 1.2rem; }
   .rant .others { font-size: 1.08rem; }

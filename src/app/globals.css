@@ -82,19 +82,11 @@ nav button:active { transform: translateY(1px); }
 nav button:focus-visible { outline-color: white; outline-offset: 0; }
 main { display: grid; min-width: 0; }
 
-/* Leave a clear strip of counter under the claws when the composer is open. */
-@media (min-width: 56.01rem) {
-  [data-mode="say"] .open:has(textarea) { row-gap: 2rem; }
-  [data-mode="say"] .open:has(textarea) [data-stage-hole] { position: relative; }
-  [data-mode="say"] .open:has(textarea) [data-stage-hole]::after {
-    content: ""; position: absolute; inset: 100% 0 auto; height: 2rem; background: white;
-  }
-}
-
 /* Nothing filtered yet: the mascot leans over a white counter with everything you need on it */
 .open { display: grid; grid-template-rows: minmax(11rem, 1fr) auto; }
 .dock { background: #fff; display: grid; grid-template-columns: 1fr minmax(0, 34rem); align-items: center; gap: 1rem clamp(2rem, 6vw, 6rem); padding: clamp(1.1rem, 3dvh, 1.9rem) clamp(1.1rem, 3vw, 2.6rem); }
-.dock h1 { font-size: clamp(1.45rem, 2.7vw, 2.5rem); font-weight: 800; line-height: 1.08; letter-spacing: -0.015em; max-width: 17em; text-wrap: balance; }
+.dock h1 { font-size: clamp(1.45rem, 2.7vw, 2.5rem); font-weight: 800; line-height: 1.08; letter-spacing: -0.035em; max-width: 16em; text-wrap: balance; }
+.time { font-variant-numeric: tabular-nums; }
 select { appearance: none; border: 0; border-radius: 0; background: none; font-weight: 800; padding: 0.15rem 0; max-width: 100%; field-sizing: content; text-decoration: underline 2px; text-underline-offset: 5px; }
 option { background: #fff; color: #000; }
 /* Browsers that can style the open list get ours. The others keep their own. */
@@ -107,7 +99,7 @@ option { background: #fff; color: #000; }
   option:checked { font-weight: 800; }
   option:hover, option:focus-visible { background: #ff290a; color: #fff; outline: none; }
 }
-.button { display: inline-block; border: 0; border-radius: 0; background: var(--ink); color: #fff; padding: 0.95rem 1.5rem; font-weight: 700; font-size: 1.15rem; line-height: 1.15; text-decoration: none; transition: font-weight 0.3s; }
+.button { display: inline-block; border: 0; border-radius: 0; background: var(--ink); color: #fff; padding: 0.95rem 1.5rem; font-weight: 700; font-size: 1.15rem; line-height: 1.15; text-decoration: none; }
 .button:not(:disabled, [aria-disabled="true"]):hover { background: #1f6bff; }
 .text-button { background: none; border: 0; padding: 0.6rem 0; font-weight: 700; text-decoration: underline 2px; text-underline-offset: 5px; }
 .text-button:not(:disabled, [aria-disabled="true"]):hover, .link:hover { text-decoration-thickness: 5px; }
@@ -115,32 +107,34 @@ option { background: #fff; color: #000; }
 textarea { color: var(--ink); display: block; width: 100%; border: 0; border-radius: 0; background: #f1edef; padding: 0.9rem 1rem; resize: vertical; font-size: 1.15rem; margin-bottom: 0.8rem; }
 textarea::placeholder { color: #6b5a5f; }
 form { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; }
-/* The claws hang on this side of the counter */
-.dock.deep { padding-top: 3.6rem; }
-.dock.live .text-button { justify-self: start; }
-.dock.live { grid-template-columns: minmax(0, 34rem); font-size: 1.6rem; font-weight: 700; min-height: 8.5rem; }
+/* Leave a clear strip below the claws for text and focus rings. */
+@media (min-width: 56.01rem) {
+  .open .dock:is(.deep, [data-phase="typing"], [data-phase="example"]) { padding-top: clamp(3.75rem, 7.5dvh, 5rem); }
+}
 /* Filtered: lettering on one side, the real message on a white wall */
-.served { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(24rem, 1fr); }
-.served[hidden] { display: none; }
+.served { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(24rem, 1fr); overflow: clip; }
+/* Keep the finished paper in place so returning from a call never replays delivery. */
+.served[inert] { visibility: hidden; position: absolute; inset: 0; }
 [data-layout="served"] { grid-template-rows: auto 1fr; }
 [data-layout="served"] nav { position: absolute; inset: 0 auto auto 0; z-index: 1; width: calc(100% * 1.3 / 2.3); }
 .served .hole { position: sticky; top: 0; height: 100dvh; }
 .panel { z-index: 2; background: #fff; min-height: 100dvh; padding: clamp(1.3rem, 2.6vw, 2.4rem); animation: wall 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.panel.rant-result { animation-delay: .22s; }
 @keyframes wall { from { transform: translateX(100%); } }
 .back, .small { color: #64545a; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.3rem; }
 summary { font-weight: 700; padding: 0.4rem 0; }
 .problem { background: var(--ink); color: #fff; font-weight: 700; padding: 0.8rem 1.1rem; margin: 0.8rem 0; }
-.problem.floating { position: fixed; z-index: 5; top: 4.5rem; left: 50%; translate: -50%; width: max-content; max-width: calc(100vw - 2rem); }
 .panel > .row { margin-top: 1.2rem; }
 
 @media (max-width: 56rem) {
   .open { grid-template-rows: minmax(44dvh, 1fr) auto; }
   .dock { grid-template-columns: minmax(0, 1fr); gap: 0.7rem; padding-top: 2.5rem; }
+  .dock h1 { max-width: 22em; font-size: clamp(1.45rem, 5.8vw, 2rem); text-wrap: pretty; }
   .served { grid-template-columns: minmax(0, 1fr); }
   .served .hole { position: static; height: 46dvh; }
   [data-layout="served"] nav { width: 100%; }
-  .panel { min-height: 58dvh; }
+  .panel { min-height: 54dvh; }
   @keyframes wall { from { transform: translateY(100%); } }
 }
 @media (prefers-reduced-motion: reduce) {
