@@ -1,3 +1,16 @@
+/* The first pose comes from the same camera as the live rig. Match arrange()
+   until the first WebGL frame lands, including the claws over the counter. */
+.rant .hole { container-type: size; position: relative; }
+.opening-pose {
+  position: absolute; left: 50%; bottom: 0; width: min(123.54cqw, 89.46cqh); height: auto;
+  transform: translate(-50%, 9.09%); pointer-events: none;
+}
+@container (min-width: 680px) and (min-aspect-ratio: 7/5) {
+  .opening-pose { width: min(53.96cqw, 142cqh); }
+}
+.rant { overflow-x: clip; }
+.cast:has([data-awake]) ~ .app .opening-pose, .stage:has(.stage-plain) ~ .app .opening-pose { display: none; }
+
 .answering { margin-bottom: 0.4rem; }
 .sentence input { border: 0; border-bottom: 2px solid; background: none; width: 100%; margin-top: 0.5rem; display: block; font-weight: 700; border-radius: 0; }
 .sentence input::placeholder { color: inherit; opacity: 0.75; }

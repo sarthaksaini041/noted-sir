@@ -288,7 +288,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     const drawn = (animate || posed !== acting || ++poseFrame % 3 === 0) && creature.draw({
       mood: Math.max(-1.1, Math.min(1.1, swing)),
       yell: target.call ? volume : Math.min(1, Math.max(volume * 1.15, voice * .82, chew)),
-      talk: target.call ? 0 : Math.max(voice, chew), time: beat, look, flip: mirrored, still: reduced,
+      talk: target.call ? 0 : Math.max(voice, chew), time: beat, look, flip: mirrored, still: reduced, opening: !reduced && !target.flip && target.sent !== undefined,
     });
     if (drawn) posed = acting;
     redraw = false;
@@ -320,7 +320,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       if (intro) {
         if (hot) {
           pull = bite * (1 - step(age, 1.72, 2.09));
-          drop = 1 - clamp(age / .21) ** 3;
+          drop = (seat.screenW < 700 ? .04 : .18) * (1 - clamp(age / .21) ** 3);
           dent = impact(age - .21) + .62 * impact(age - 2.09);
         } else {
           pull = 1 - spit;

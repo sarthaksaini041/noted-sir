@@ -7,7 +7,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 /** `mood` runs from 1, the beast in charge, to -1, the balloon in charge. At 0 both heads talk. */
-export type Pose = { mood: number; yell: number; talk: number; time: number; still?: boolean; look: [number, number]; flip: boolean };
+export type Pose = { mood: number; yell: number; talk: number; time: number; still?: boolean; opening?: boolean; look: [number, number]; flip: boolean };
 
 /** What the camera sees, in model units: the counter's edge, the height above it, and what hangs below it. */
 const FRAME = { edge: -1.57, above: 3.55, below: 0.355, width: 4.05, distance: 9.4 };
@@ -173,6 +173,22 @@ class Acting {
     let attention = 1;
     switch (act) {
       case "idle": {
+        // Unfreeze the opening pose. The beast winds up, then the balloon
+        // flinches a fraction later, just as the first words hit the wall.
+        if (p.opening && this.clock < .55) {
+          const brace = beat(this.clock, .05, .19);
+          const shout = beat(this.clock, .19, .37);
+          const wince = beat(this.clock, .23, .39);
+          b.y = -.12 * brace + .08 * shout;
+          b.stretch = -.12 * brace + .06 * shout;
+          b.pitch = .18 * brace - .16 * shout;
+          b.mouth = this.clock < .05 ? .78 : shout;
+          c.lid = wince * 1.3;
+          c.roll = -.22 * wince;
+          c.y = -.13 * wince;
+          c.mouth = .3;
+          break;
+        }
         // Look across, interrupt, flinch, take a long breath, smile for the customer.
         const s = still ? -1 : this.exchange;
         if (this.interlude === "stare") {

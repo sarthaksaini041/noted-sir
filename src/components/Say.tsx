@@ -405,7 +405,9 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
   const typing = phase === "typing";
   return (
     <div className="open rant">
-      <div className="hole" data-stage-hole />
+      <div className="hole" data-stage-hole>
+        {phase === "idle" && <img className="opening-pose" src="/opening.webp" alt="" width="777" height="602" fetchPriority="low" />}
+      </div>
       <div ref={dock} className="dock" data-phase={phase} style={{ "--heat": heat } as CSSProperties}>
         {(phase === "idle" || typing) && (
           <>
