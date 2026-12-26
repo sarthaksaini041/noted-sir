@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { micProblem, record, toClips, type Recording } from "@/lib/audio";
+import { LANGUAGES } from "@/lib/languages";
 import { formOf, problem, request } from "@/lib/request";
 import type { Filtered } from "@/lib/types";
 import "./say.css";
@@ -409,7 +410,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
         {(phase === "idle" || typing) && (
           <>
             <h1>{replyingTo ? "What do you want to say back?" : (
-              <>Rant in any Indian language. <span>Get a message you can send.</span></>
+              <>Rant in any of {LANGUAGES.length} languages. <span>Get a message you can send.</span></>
             )}</h1>
             <div className="choose">
               {replyingTo && (
