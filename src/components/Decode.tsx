@@ -1,9 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { decodedPicture, sharePicture } from "@/lib/card";
 import { toClips } from "@/lib/audio";
 import { formOf, problem, request } from "@/lib/request";
 import type { Decoded } from "@/lib/types";
 import type { Scene } from "./Stage";
+import "./decode.css";
 
 const EXAMPLES = [
   "Beta, tum busy ho, koi baat nahi. Hum toh aise hi hain.",
@@ -31,6 +33,7 @@ async function shrink(file: File) {
   canvas.width = Math.round(picture.width * scale);
   canvas.height = Math.round(picture.height * scale);
   canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  picture.close();
   const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.9));
   if (!blob) throw new Error("I couldn't open that picture. Try a PNG or a JPG.");
   return new File([blob], "screenshot.jpg", { type: "image/jpeg" });
@@ -42,201 +45,347 @@ type Props = {
   onLayout: (layout: string) => void;
 };
 
-/** A sweet message arrives as a balloon. Then its thorns come out. */
+type Result = Decoded & { message: string };
+type Phase = "idle" | "typing" | "reading" | "listening" | "thinking" | "tearing" | "done";
+
+/** The API doesn't label clues. Only mark a phrase it actually repeats in the explanation. */
+function quoted({ message, meaning }: Result) {
+  const words = (s: string) => Array.from(s.matchAll(/[\p{L}\p{M}\p{N}]+/gu));
+  const original = words(message);
+  const explanation = words(meaning);
+  let best = 2; // Three words, to avoid marking incidental matches like "you are".
+  let start = 0;
+  let end = 0;
+  for (const [i, word] of original.entries()) {
+    for (const j of explanation.keys()) {
+      let n = 0;
+      while (original[i + n] && explanation[j + n] &&
+        original[i + n][0].toLowerCase() === explanation[j + n][0].toLowerCase()) n++;
+      if (n <= best) continue;
+      const last = original[i + n - 1];
+      start = word.index;
+      end = last.index + last[0].length;
+      best = n;
+    }
+  }
+  if (!end) return message;
+  return <>{message.slice(0, start)}<mark>{message.slice(start, end)}</mark>{message.slice(end)}</>;
+}
+
+function Scan({ file }: { file: File }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    if (!file.type.startsWith("image/")) return;
+    const src = URL.createObjectURL(file);
+    setUrl(src);
+    return () => URL.revokeObjectURL(src);
+  }, [file]);
+  return (
+    <div className="decode-scan" aria-hidden="true">
+      {url ? <img src={url} alt="" /> : file.name}
+    </div>
+  );
+}
+
 export function Decode({ onReply, onScene, onLayout }: Props) {
   const [message, setMessage] = useState("");
-  const [playing, setPlaying] = useState(false);
-  const [step, setStep] = useState("");
+  const [sample, setSample] = useState("");
+  const [phase, setPhase] = useState<Phase>("idle");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
-  const [answer, setAnswer] = useState<(Decoded & { message: string }) | null>(null);
-  const card = useRef<HTMLHeadingElement>(null);
-  const alive = useRef(true);
+  const [answer, setAnswer] = useState<Result | null>(null);
+  const [upload, setUpload] = useState<File | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const quote = useRef<HTMLQuoteElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const example = useRef(0);
+  const run = useRef(0);
+  const done = phase === "done";
+  const typing = phase === "typing";
+  const idle = phase === "idle";
+  const status = {
+    reading: upload?.type === "application/pdf" ? "Reading the PDF…" : "Reading the screenshot…",
+    listening: "Listening…",
+    thinking: "Reading between the lines…",
+    tearing: "They meant…",
+  };
+
   useEffect(() => {
-    alive.current = true;
+    const visibility = () => {
+      for (const animation of document.querySelector(".decode-dock")?.getAnimations({ subtree: true }) ?? []) {
+        if (document.hidden) animation.pause();
+        else if (animation.playState === "paused") animation.play();
+      }
+    };
+    document.addEventListener("visibilitychange", visibility);
     return () => {
-      alive.current = false;
+      run.current++;
+      document.removeEventListener("visibilitychange", visibility);
     };
   }, []);
-
-  useEffect(() => onLayout(answer ? "served" : "open"), [onLayout, answer]);
   useEffect(() => {
-    if (answer || step || playing) return;
-    const text = message.trim();
-    onScene(text ? { text, heat: 0.04 } : { text: "Noted.", sent: "I’m furious!", heat: 0.04 });
-  }, [answer, step, playing, message, onScene]);
-
-  /** Pastes an example in front of you, word by word, before it is decoded like any other message. */
-  async function play(text: string) {
-    const words = text.split(" ");
-    setError("");
-    setPlaying(true);
-    for (let i = 1; i <= words.length && alive.current; i++) {
-      const soFar = words.slice(0, i).join(" ");
-      setMessage(soFar);
-      // The words in the sky take a moment to build, so they follow a few words at a time.
-      if (i % 5 === 1 || i === words.length) onScene({ text: soFar, heat: 0.04 });
-      await new Promise((r) => setTimeout(r, 170));
+    onLayout(done ? "served" : "open");
+    if (done) {
+      const box = quote.current;
+      const clue = box?.querySelector("mark");
+      if (box && clue) box.scrollTop = clue.offsetTop - box.clientHeight / 3;
+      scrollTo({ top: 0 });
+      heading.current?.focus({ preventScroll: true });
     }
-    await new Promise((r) => setTimeout(r, 700));
-    if (!alive.current) return;
-    setPlaying(false);
-    await work("Reading between the lines…", async () => text);
+  }, [onLayout, done]);
+  useEffect(() => {
+    if (!idle) return;
+    const text = message.trim();
+    onScene(text ? { text, heat: 0.04 } : { text: "Koi baat nahi.", sent: "Call me!", heat: 0.04 });
+  }, [idle, message, onScene]);
+
+  function reset() {
+    run.current++;
+    setPhase("idle");
+    setError("");
+    setAnswer(null);
+    setUpload(null);
+    if (done) setMessage("");
+    requestAnimationFrame(() => input.current?.focus());
   }
 
-  async function work(first: string, getText: () => Promise<string>) {
+  async function work(source: File | string, play = false) {
+    const id = ++run.current;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // A stopped example or an old upload must never proceed to the next request.
+    const check = async () => {
+      if (document.hidden) await new Promise((resolve) => requestAnimationFrame(resolve));
+      if (id !== run.current) throw new DOMException("Stopped", "AbortError");
+    };
+    const wait = async (ms: number) => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      await check();
+    };
     setError("");
     setNote("");
-    setAnswer(null);
-    setStep(first);
+    setDragging(false);
     try {
-      const text = (await getText()).trim().slice(0, 3000);
+      let text: string;
+      if (typeof source === "string") {
+        text = source;
+        if (play && !still) {
+          setPhase("typing");
+          const words = source.split(" ");
+          for (let i = 1; i <= words.length; i++) {
+            const soFar = words.slice(0, i).join(" ");
+            setSample(soFar);
+            if (i % 5 === 1 || i === words.length) onScene({ text: soFar, heat: 0.04 });
+            await wait(i === words.length ? 650 : 165);
+          }
+        }
+      } else if (source.type.startsWith("audio/") || /\.(opus|ogg|m4a|mp3|wav|aac)$/i.test(source.name)) {
+        setPhase("listening");
+        onScene({ text: "Hmm…", heat: 0.04 });
+        const { clips, cut } = await toClips(source, 29, 4).catch(() => {
+          throw new Error("Your browser can't open that audio. Try an MP3 or an M4A.");
+        });
+        await check();
+        if (cut) setNote("That was a long one. I listened to the first two minutes.");
+        const parts = await Promise.all(clips.map((clip) => request<{ text: string }>("listen", formOf({ audio: clip }))));
+        text = parts.map((p) => p.text).join(" ");
+      } else {
+        setPhase("reading");
+        onScene({ text: "Hmm…", heat: 0.04 });
+        setUpload(source);
+        const small = await shrink(source).catch(() => {
+          throw new Error("I couldn't open that file. Try a PNG, a JPG or a PDF.");
+        });
+        await check();
+        if (small.size > 4_000_000) throw new Error("Keep the file under 4 MB.");
+        const job = await request<{ id: string }>("read", formOf({ file: small }));
+        text = "";
+        for (let i = 0; i < 40; i++) {
+          await wait(1200);
+          const result = await request<{ status: string; text?: string }>(`read/${job.id}`);
+          await check();
+          if (result.status === "failed") throw new Error("I couldn't read that one. Try a sharper picture.");
+          if (result.status === "done") {
+            text = result.text ?? "";
+            break;
+          }
+          if (i === 39) throw new Error("That took too long. Try again.");
+        }
+      }
+      await check();
+      text = text.trim();
       if (!text) throw new Error("I couldn't find any words in that.");
-      if (!alive.current) return;
+      if (text.length > 3000) setNote("I read the first 3,000 characters.");
+      text = text.slice(0, 3000);
       setMessage(text);
-      setStep("Reading between the lines…");
+      setPhase("thinking");
       onScene({ text, heat: 0.04 });
-      const [decoded] = await Promise.all([
-        request<Decoded>("decode", { message: text }),
-        new Promise((r) => setTimeout(r, 1300)),
-      ]);
-      if (!alive.current) return;
+      const [decoded] = await Promise.all([request<Decoded>("decode", { message: text }), wait(still ? 0 : 880)]);
+      await check();
       setAnswer({ ...decoded, message: text });
       onScene({ text: decoded.headline, heat: HEAT[decoded.mood] ?? 0.6 });
-      scrollTo({ top: 0 });
-      setTimeout(() => card.current?.focus({ preventScroll: true }), 50);
+      if (!still) {
+        setPhase("tearing");
+        // Start the hold from a painted frame, even if the stage was slow to switch heads.
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        await wait(900);
+      }
+      setPhase("done");
     } catch (e) {
+      if (id !== run.current) return;
       setError(problem(e));
+      setPhase("idle");
+      requestAnimationFrame(() => input.current?.focus());
     } finally {
-      setStep("");
+      if (id === run.current) setUpload(null);
     }
   }
 
-  const readFile = (file: File) =>
-    file.type.startsWith("audio/") || /\.(opus|ogg|m4a|mp3|wav|aac)$/i.test(file.name)
-      ? work("Listening to the voice note…", async () => {
-          const { clips, cut } = await toClips(file, 29, 4).catch(() => {
-            throw new Error("Your browser can't open that audio. Try an MP3 or an M4A.");
-          });
-          if (cut) setNote("That was a long one. I listened to the first two minutes.");
-          const parts = await Promise.all(clips.map((clip) => request<{ text: string }>("listen", formOf({ audio: clip }))));
-          return parts.map((p) => p.text).join(" ");
-        })
-      : work("Reading it…", async () => {
-          const small = await shrink(file).catch(() => {
-            throw new Error("I couldn't open that file. Try a PNG, a JPG or a PDF.");
-          });
-          if (small.size > 4_000_000) throw new Error("Keep the file under 4 MB.");
-          const { id } = await request<{ id: string }>("read", formOf({ file: small }));
-          for (let i = 0; i < 40 && alive.current; i++) {
-            await new Promise((r) => setTimeout(r, 1200));
-            const r = await request<{ status: string; text?: string }>(`read/${id}`);
-            if (r.status === "done") return r.text ?? "";
-            if (r.status === "failed") throw new Error("I couldn't read that one. Try a sharper picture.");
-          }
-          throw new Error("That took too long. Try again.");
-        });
+  useEffect(() => {
+    if (!idle) return;
+    function paste(e: ClipboardEvent) {
+      const file = e.clipboardData?.files[0];
+      if (!file) return;
+      e.preventDefault();
+      void work(file);
+    }
+    document.addEventListener("paste", paste);
+    return () => document.removeEventListener("paste", paste);
+  }, [idle, onScene]);
 
-  if (answer)
+  async function picture(result: Result) {
+    const id = run.current;
+    setSharing(true);
+    setError("");
+    try {
+      const file = await decodedPicture(result.message, result.headline);
+      if (id === run.current) await sharePicture(file);
+    } catch (e) {
+      if (id === run.current) setError(problem(e));
+    } finally {
+      setSharing(false);
+    }
+  }
+
+  if (done && answer)
     return (
-      <div className="served">
+      <div className="served decode">
         <div className="hole" data-stage-hole />
-        <article className="panel">
-          <p className="they-said">
-            They said “{answer.message.length > 160 ? `${answer.message.slice(0, 160)}…` : answer.message}”
-          </p>
-          <p className="mood">{MOODS[answer.mood] ?? answer.mood}</p>
-          <h1 ref={card} tabIndex={-1} className="meaning">
-            {answer.meaning}
+        <article className="panel decode-answer">
+          <blockquote ref={quote} tabIndex={answer.message.length > 160 ? 0 : undefined}>“{quoted(answer)}”</blockquote>
+          <p className="decode-mood">{MOODS[answer.mood] ?? answer.mood}</p>
+          <h1 ref={heading} tabIndex={-1}>
+            <span className="sr">{answer.headline} </span>{answer.meaning}
           </h1>
           <dl>
-            <dt>Do this</dt>
-            <dd>{answer.needsReply < 0.35 ? `No reply needed. ${answer.wants}` : answer.wants}</dd>
-            {answer.watchOut && (
-              <>
-                <dt>Watch out</dt>
-                <dd>{answer.watchOut}</dd>
-              </>
-            )}
+            {answer.wants && <>
+              <dt>{answer.needsReply < 0.35 ? "Optional" : "Next"}</dt>
+              <dd>{answer.wants}</dd>
+            </>}
+            {answer.watchOut && <><dt>Watch out</dt><dd>{answer.watchOut}</dd></>}
           </dl>
           {note && <p className="small">{note}</p>}
+          {error && <p className="problem" role="alert">{error}</p>}
           <div className="row">
-            <button className="button" onClick={() => onReply(answer.message)}>
-              Rant back
+            <button className="button" onClick={() => onReply(answer.message)}>Answer them</button>
+            <button className="text-button" disabled={sharing} onClick={() => picture(answer)}>
+              {sharing ? "Making picture…" : "Share picture"}
             </button>
-            <button
-              className="text-button"
-              onClick={() => {
-                setAnswer(null);
-                setMessage("");
-              }}
-            >
-              Decode another
-            </button>
+            <button className="text-button" onClick={reset}>Decode another</button>
           </div>
         </article>
       </div>
     );
 
   return (
-    <div className="open">
+    <div
+      className="open decode"
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        if (idle) setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        const file = e.dataTransfer.files[0];
+        if (!file) return;
+        e.preventDefault();
+        setDragging(false);
+        if (idle) void work(file);
+      }}
+      onKeyDown={(e) => { if (e.key === "Escape" && !idle) reset(); }}
+    >
       <div className="hole" data-stage-hole />
-      {step ? (
-        <div className="dock live">
-          <p role="status">{step}</p>
-        </div>
-      ) : (
-        <div className="dock deep">
-          <h1>Paste what they sent. See what they really mean.</h1>
-          <div className="choose">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void work("Reading between the lines…", async () => message);
-              }}
-            >
+      <div className="dock deep decode-dock">
+        {idle || typing ? (
+          <>
+            {error ? <p className="decode-error" role="alert">{error}</p> : (
+              <h1>Paste what they sent.<br />See what they meant.</h1>
+            )}
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              if (idle && message.trim()) void work(message);
+            }}>
               <textarea
+                ref={input}
                 aria-label="The message you received"
                 rows={2}
                 maxLength={3000}
-                value={message}
-                readOnly={playing}
-                onChange={(e) => setMessage(e.target.value)}
-                placeholder="Paste what they sent you"
+                value={typing ? sample : message}
+                readOnly={typing}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && idle) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
+                  }
+                }}
+                onChange={(e) => { setError(""); setMessage(e.target.value); }}
+                placeholder="Paste a message or drop a screenshot"
               />
-              <button className="button" disabled={playing || !message.trim()}>
-                What do they mean?
-              </button>
-              <label className="file text-button">
-                <input
-                  type="file"
-                  disabled={playing}
-                  accept="image/png,image/jpeg,image/webp,application/pdf,audio/*,.opus,.ogg"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = "";
-                    if (file) void readFile(file);
-                  }}
-                />
-                Screenshot or voice note
-              </label>
+              {typing ? (
+                <button autoFocus className="button" type="button" onClick={reset}>Stop</button>
+              ) : (
+                <>
+                  <button className="button" disabled={!message.trim()}>Decode it</button>
+                  <label className="file text-button">
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,application/pdf,audio/*,.opus,.ogg"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (file) void work(file);
+                      }}
+                    />
+                    Screenshot or voice note
+                  </label>
+                  <button type="button" className="link" onClick={() => work(EXAMPLES[example.current++ % EXAMPLES.length], true)}>
+                    Try an example
+                  </button>
+                </>
+              )}
             </form>
-            <button
-              className="link"
-              disabled={playing}
-              onClick={() => play(EXAMPLES[example.current++ % EXAMPLES.length])}
-            >
-              Try an example
-            </button>
-          </div>
-        </div>
-      )}
-      {error && (
-        <p className="problem floating" role="alert">
-          {error}
-        </p>
-      )}
+          </>
+        ) : (
+          <>
+            <div>
+              <p role="status">{!done && status[phase]}</p>
+              <button autoFocus className="text-button" onClick={reset}>Stop</button>
+            </div>
+            {phase === "reading" && upload ? <Scan file={upload} /> : phase === "listening" ? null : (
+              <div className="decode-tape" aria-hidden="true" data-tear={phase === "tearing"}>
+                <strong>{answer?.headline}</strong>
+                <span>“{message}”</span>
+                <span>“{message}”</span>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      {dragging && <div className="decode-drop">Drop it here</div>}
     </div>
   );
 }

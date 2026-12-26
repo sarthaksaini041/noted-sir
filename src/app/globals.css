@@ -114,10 +114,6 @@ form { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; }
 .dock.deep { padding-top: 3.6rem; }
 .dock.live .text-button { justify-self: start; }
 .dock.live { grid-template-columns: minmax(0, 34rem); font-size: 1.6rem; font-weight: 700; min-height: 8.5rem; }
-.file { position: relative; }
-.file input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; font-size: 0; }
-.file:has(:focus-visible) { outline: 3px solid; outline-offset: 4px; }
-
 /* Filtered: lettering on one side, the real message on a white wall */
 .served { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(24rem, 1fr); }
 [data-layout="served"] { grid-template-rows: auto 1fr; }
@@ -125,16 +121,11 @@ form { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; }
 .served .hole { position: sticky; top: 0; height: 100dvh; }
 .panel { background: #fff; min-height: 100dvh; padding: clamp(1.3rem, 2.6vw, 2.4rem); animation: wall 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
 @keyframes wall { from { transform: translateX(100%); } }
-.back, .small, .they-said { color: #64545a; }
+.back, .small { color: #64545a; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.3rem; }
 summary { font-weight: 700; padding: 0.4rem 0; }
 .problem { background: var(--ink); color: #fff; font-weight: 700; padding: 0.8rem 1.1rem; margin: 0.8rem 0; }
 .problem.floating { position: fixed; z-index: 5; top: 4.5rem; left: 50%; translate: -50%; width: max-content; max-width: calc(100vw - 2rem); }
-.mood { font-size: clamp(3rem, 5.6vw, 5.4rem); font-weight: 800; line-height: 0.9; letter-spacing: -0.02em; margin: 1.6rem 0 1.2rem; }
-.meaning { font-size: 1.5rem; line-height: 1.25; font-weight: 600; }
-.panel dl { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 1.2rem; margin: 1.4rem 0; }
-.panel dt { font-weight: 800; }
-.panel article .row, .they-said + * { margin-top: 1.4rem; }
 .panel > .row { margin-top: 1.2rem; }
 
 @media (max-width: 56rem) {
