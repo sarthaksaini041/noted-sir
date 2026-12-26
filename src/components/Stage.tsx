@@ -221,9 +221,9 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       skip();
       transfer = undefined;
     }
-    // Retain the angle through an interruption. Exchange sides only when the heads are edge-on.
+    // Keep the current angle if another tap reverses the turn.
     turn = reduced ? Number(target.flip) : clamp(turn + (target.flip ? 1 : -1) * dt / .58);
-    // Offset the two planes so the entire stage never turns edge-on at once.
+    // Lead the words with the heads.
     const yaw = step(turn, .18, 1);
     const pivot = step(turn, 0, .82);
     const flip = yaw >= .5;
@@ -288,7 +288,8 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     const drawn = (animate || posed !== acting || ++poseFrame % 3 === 0) && creature.draw({
       mood: Math.max(-1.1, Math.min(1.1, swing)),
       yell: target.call ? volume : Math.min(1, Math.max(volume * 1.15, voice * .82, chew)),
-      talk: target.call ? 0 : Math.max(voice, chew), time: beat, look, flip: mirrored, still: reduced, opening: !reduced && !target.flip && target.sent !== undefined,
+      talk: target.call ? 0 : Math.max(voice, chew), time: beat, look, flip: mirrored, turn: pivot,
+      still: reduced, opening: !reduced && !target.flip && target.sent !== undefined,
     });
     if (drawn) posed = acting;
     redraw = false;
@@ -297,10 +298,9 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       actor.dataset.awake = "";
     }
     const scale = height / seat.height;
-    const angle = (pivot >= .5 ? pivot - 1 : pivot) * Math.PI;
     const sx = scale * (1 + .054 * chew);
-    const sy = scale * (.85 + .15 * Math.cos(angle) - .055 * chew);
-    const transform = `translate(${center - seat.width / 2}px, ${counter - seat.height / 1.1}px) perspective(${seat.width * 2.2}px) rotateY(${angle}rad) scale(${sx}, ${sy})`;
+    const sy = scale * (1 - .055 * chew);
+    const transform = `translate(${center - seat.width / 2}px, ${counter - seat.height / 1.1}px) scale(${sx}, ${sy})`;
 
     const lipTransform = `translateY(${counter}px)`;
     if (lastTransform !== transform) actor.style.transform = lastTransform = transform;
@@ -310,7 +310,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     let kick = 0;
     for (let i = 0; shown && i < (shown.sent === undefined ? 1 : 2); i++) {
       const hot = i === 0 ? shown.heat > .45 : shown.heat <= .45;
-      const side = (hot ? -1 : 1) * (pivot >= .5 ? -1 : 1);
+      const side = (hot ? -1 : 1) * Math.cos(Math.PI * pivot);
       const lead = hot ? swing : -swing;
       const mouth: [number, number] = [
         (center + side * (.23 - .2 * lead) * height) / seat.screenW,

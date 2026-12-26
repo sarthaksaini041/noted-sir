@@ -7,7 +7,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 /** `mood` runs from 1, the beast in charge, to -1, the balloon in charge. At 0 both heads talk. */
-export type Pose = { mood: number; yell: number; talk: number; time: number; still?: boolean; opening?: boolean; look: [number, number]; flip: boolean };
+export type Pose = { mood: number; yell: number; talk: number; time: number; still?: boolean; opening?: boolean; look: [number, number]; flip: boolean; turn?: number };
 
 /** What the camera sees, in model units: the counter's edge, the height above it, and what hangs below it. */
 const FRAME = { edge: -1.57, above: 3.55, below: 0.355, width: 4.05, distance: 9.4 };
@@ -541,7 +541,11 @@ export class Creature {
     return true;
   }
 
-  private render({ mood, flip, still }: Pose, actor: Acting) {
+  private render({ mood, flip, turn = Number(flip), still }: Pose, actor: Acting) {
+    // The hands stay planted. One head ducks behind the other and their
+    // flexible necks cross as they trade places, even on a reversed turn.
+    const side = Math.cos(turn * Math.PI);
+    const cross = Math.sin(turn * Math.PI);
     const { beast, calm } = actor;
     const b = beast.pose, c = calm.pose;
     // Stage owns the base composition. A speaker can lean into the foreground even in the opposite room.
@@ -554,8 +558,13 @@ export class Creature {
       const h = head.pose, obj = this.parts.get(who)!;
       const size = place(3), width = size / Math.sqrt(1 + h.stretch);
       obj.scale.set(width, size * (1 + h.stretch), width);
-      obj.rotation.set(h.pitch, Math.max(-.63, Math.min(.6, yaw + h.yaw)), roll + h.roll);
-      obj.position.set(place(0) + h.x, place(1) + h.y, place(2) + h.z);
+      const front = who === "calm" ? 1 : -1;
+      obj.rotation.set(h.pitch + .18 * cross, side * Math.max(-.63, Math.min(.6, yaw + h.yaw)), side * (roll + h.roll) + front * cross * .19);
+      obj.position.set(
+        side * (place(0) + h.x),
+        place(1) + h.y + cross * (front > 0 ? .17 : -.36),
+        place(2) + h.z + cross * (front > 0 ? .92 : -1.38),
+      );
       const bend = this.necks![who];
       const reach = bend.to.value;
       if (who === "beast") reach.set(-.02, -.36, -.31);
@@ -589,13 +598,13 @@ export class Creature {
     this.morph("calm_skin", { worry, talk, sway: calm.sway, puff: clamp(c.cheek) });
     this.morph("calm_teeth", { worry, talk });
     const gaze = (n: number) => Math.max(-.65, Math.min(.65, n));
-    for (const [side, sign] of [["L", 1], ["R", -1]] as const) {
-      this.turn(`beast_eye${side}`, -gaze(b.eyeY), gaze(b.eyeX) + sign * .12);
-      this.turn(`calm_eye${side}`, -gaze(c.eyeY) + .07 * (1 - worry), gaze(c.eyeX) + sign * .08);
+    for (const [eye, sign] of [["L", 1], ["R", -1]] as const) {
+      this.turn(`beast_eye${eye}`, -gaze(b.eyeY), side * gaze(b.eyeX) + sign * .12);
+      this.turn(`calm_eye${eye}`, -gaze(c.eyeY) + .07 * (1 - worry), side * gaze(c.eyeX) + sign * .08);
       const lid = mix(c.lid, 1.35, sign < 0 ? clamp(c.wink) : 0);
-      this.eyelids[side].value = clamp((lid - .72) * 2);
-      this.turn(`calm_lid${side}`, lid, 0, -sign * .1 * (1 - worry));
-      this.turn(`calm_brow${side}`, 0, 0, sign * mix(-.24, .45, worry) + c.brow);
+      this.eyelids[eye].value = clamp((lid - .72) * 2);
+      this.turn(`calm_lid${eye}`, lid, 0, -sign * .1 * (1 - worry));
+      this.turn(`calm_brow${eye}`, 0, 0, sign * mix(-.24, .45, worry) + c.brow);
     }
     for (let i = 0; i < 3; i++) {
       const drop = this.parts.get(`calm_drop${i}`)!;
@@ -604,8 +613,6 @@ export class Creature {
       drop.scale.setScalar(clamp(worry * 2 - 1) * Math.min(1, fall * 4) * (1 - fall ** 6));
       drop.children[0].position.y = (this.dropAt[i] ??= drop.children[0].position.y) - .16 * fall * fall;
     }
-    this.body.scale.x = flip ? -1 : 1;
-    this.parts.get("word_pin")!.scale.x = flip ? -1 : 1;
     this.renderer.render(this.scene, this.camera);
   }
   private dropAt: number[] = [];
