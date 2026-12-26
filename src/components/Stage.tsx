@@ -88,11 +88,14 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   let transfer: { from: number; started: number; center: number; counter: number; height: number } | undefined;
   let turn = 0, edge = intro ? 1.23 : .5, swing = 0, speed = 0, volume = 0;
   let center = 0, counter = 0, height = 0;
-  let quality = Math.min(devicePixelRatio, 1.75);
-  let slow = 0;
+  const ceiling = Math.min(devicePixelRatio, 1.75);
+  const floor = Math.min(ceiling, .65);
+  let quality = ceiling;
+  let samples = 0, missed = 0, smooth = 0;
   let redraw = true;
   let poseFrame = 0, mirrored = false;
   let lag = 0;
+  let lastTransform = "", lastLip = "";
   const eyes = { x: 0, y: 0, toX: 0, toY: 0 };
   const request = () => {
     if (!frame && !stopped && !document.hidden) frame = requestAnimationFrame(tick);
@@ -198,13 +201,20 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     const reduced = still.matches;
     const ease = (rate: number) => reduced ? 1 : 1 - Math.exp(-rate * dt);
     if (awake && elapsed > 0 && !reduced) {
-      // A six-frame sample can take several seconds without hardware acceleration.
+      // One late task shouldn't soften the picture. Count dropped frames across
+      // short windows and recover more slowly, so the backing buffers don't flap.
       lag = Math.max(lag - 1, elapsed > 85 ? 12 : 0);
-      slow = elapsed > 38 ? slow + (elapsed > 100 ? 3 : 1) : Math.max(0, slow - 1);
-      if (slow >= 6 && quality > .65) {
-        quality = elapsed > 100 ? .65 : Math.max(.65, quality * .78);
-        slow = 0;
-        fit();
+      if (elapsed > 22) missed++;
+      if (++samples === 18 || (lag && missed >= 4)) {
+        smooth = missed === 0 ? smooth + samples : 0;
+        const next = missed >= 4 ? Math.max(floor, quality * (lag ? .78 : .91))
+          : smooth >= 144 ? Math.min(ceiling, quality + .08) : quality;
+        samples = missed = 0;
+        if (next !== quality) {
+          quality = next;
+          smooth = 0;
+          fit();
+        }
       }
     }
     if (reduced) {
@@ -272,7 +282,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     const look: [number, number] = [eyes.x, eyes.y];
     const voice = reduced ? .55 : babble(beat);
     // On software renderers, give the lettering its own frames between costly poses.
-    const animate = quality > .65 || !lag || reduced || redraw || !awake || mirrored !== (pivot >= .5) || !!transfer;
+    const animate = quality > floor || !lag || reduced || redraw || !awake || mirrored !== (pivot >= .5) || !!transfer;
     mirrored = pivot >= .5;
     if (redraw) creature?.resize(Math.round(seat.width * quality), Math.round(seat.height * quality));
     const drawn = (animate || posed !== acting || ++poseFrame % 3 === 0) && creature?.draw({
@@ -290,9 +300,11 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     const angle = (pivot >= .5 ? pivot - 1 : pivot) * Math.PI;
     const sx = scale * (1 + .054 * chew);
     const sy = scale * (.85 + .15 * Math.cos(angle) - .055 * chew);
-    actor.style.transform = `translate(${center - seat.width / 2}px, ${counter - seat.height / 1.1}px) perspective(${seat.width * 2.2}px) rotateY(${angle}rad) scale(${sx}, ${sy})`;
+    const transform = `translate(${center - seat.width / 2}px, ${counter - seat.height / 1.1}px) perspective(${seat.width * 2.2}px) rotateY(${angle}rad) scale(${sx}, ${sy})`;
 
-    lip.style.transform = `translateY(${counter}px)`;
+    const lipTransform = `translateY(${counter}px)`;
+    if (lastTransform !== transform) actor.style.transform = lastTransform = transform;
+    if (lastLip !== lipTransform) lip.style.transform = lastLip = lipTransform;
 
     const words: Motion[] = [];
     let kick = 0;
@@ -343,8 +355,8 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   observer.observe(root);
   const visibility = () => {
     cancelAnimationFrame(frame);
-    frame = before = 0;
-    if (!document.hidden && target) update(target, true);
+    frame = before = samples = missed = smooth = 0;
+    if (!document.hidden && target) update(target, !shown || shown.text !== target.text || shown.sent !== target.sent);
   };
   document.addEventListener("visibilitychange", visibility);
   still.addEventListener("change", request);

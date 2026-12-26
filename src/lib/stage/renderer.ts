@@ -128,6 +128,10 @@ export class Renderer {
     // even when a mobile browser changes its toolbar height during the handoff.
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
     gl.viewport(0, 0, width, height);
+    // The counter is opaque. Leave one extra pixel for fractional transforms.
+    const covered = Math.max(0, Math.floor((1 - counter) * height) - 1);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, covered, width, height - covered);
     gl.uniform3f(at.room, edge, angry, calm);
     gl.uniform3f(at.view, view[0], view[1], width / height);
     const yaw = Math.PI * turn;
