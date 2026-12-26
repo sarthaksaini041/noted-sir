@@ -56,6 +56,7 @@ The [server client](src/lib/sarvam/client.ts) authenticates requests to Sarvam. 
 | Sarvam Translate | Translates back into English for comparison and provides a more literal alternative. | `POST /translate` | `sarvam-translate:v1` | [translate.ts](src/lib/sarvam/translate.ts) |
 | Bulbul | Reads a draft aloud in a voice selected for the language. | `POST /text-to-speech` | `bulbul:v4-flash` | [bulbul.ts](src/lib/sarvam/bulbul.ts) |
 | Content Studio | Uses a reference recording to read a draft in the user’s voice. | `POST /voices/clone` | — | [contentStudio.ts](src/lib/sarvam/contentStudio.ts) |
+| Sarvam Voice Agents | Plays the recipient in a two-minute practice call about the draft. | `GET /api/app-runtime/orgs/{org}/workspaces/{workspace}/apps/{app}/url` | — | [voiceAgents.ts](src/lib/sarvam/voiceAgents.ts) and [Call.tsx](src/components/Call.tsx) |
 
 ## How a request flows
 
@@ -101,9 +102,15 @@ Open `http://localhost:3000`. Microphone access requires localhost or HTTPS.
 | Name | Purpose |
 | --- | --- |
 | `SARVAM_API_KEY` | Authenticates server requests to Sarvam. |
+| `SARVAM_AGENT_ORG_ID` | Identifies the Sarvam organisation for practice calls. |
+| `SARVAM_AGENT_WORKSPACE_ID` | Identifies the workspace that contains the agent. |
+| `SARVAM_AGENT_APP_ID` | Selects the practice agent. |
+| `SARVAM_AGENT_API_KEY` | Authenticates Voice Agents requests. Defaults to `SARVAM_API_KEY`. |
 | `SARVAM_BASE_URL` | Optionally directs requests to a different API host, such as the local test server. |
 | `VERCEL` | Enables Web Analytics and Speed Insights on Vercel. |
 | `VERCEL_PROJECT_PRODUCTION_URL` | Supplies the production hostname for link previews. |
+
+Practice calls require all three agent IDs and a valid key. Follow the [Voice Agents setup guide](docs/voice-agent-setup.md) to configure the agent and review call retention.
 
 ## Tests without API charges
 
