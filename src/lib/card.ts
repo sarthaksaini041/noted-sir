@@ -12,7 +12,7 @@ const HEIGHT = 640;
 const INK = "#100609";
 
 /** Keep vowel signs, conjuncts and emoji with their base when even one word won't fit. */
-function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, limit: number) {
+function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, limit: number, excerpt: boolean) {
   const lines: string[] = [];
   const fits = (s: string) => ctx.measureText(s).width <= width;
   let line = "";
@@ -39,6 +39,7 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, limit:
   }
   if (lines.length < limit) return { lines: [...lines, line], clipped: false };
 
+  if (!excerpt) return { lines, clipped: true };
   // Only the smallest size uses this excerpt. Keep the last line within the same margin.
   const last = Array.from(new Intl.Segmenter().segment(lines.pop()!), (part) => part.segment);
   while (last.length && !fits(last.join("") + "…")) last.pop();
@@ -47,23 +48,31 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, limit:
 
 function lettering(ctx: CanvasRenderingContext2D, text: string, family: string, hot: boolean, width: number) {
   const indic = /[\u0900-\u0dff]/.test(text);
-  for (let size = 132; size >= 48; size -= 4) {
-    ctx.font = `800 ${size}px ${family}`;
-    const lead = size * (indic ? 1.32 : 1.05);
-    const count = Math.floor(440 / lead);
-    const { lines, clipped } = wrap(ctx, text, width, count);
-    if (clipped && size > 48) continue;
-    const metrics = ctx.measureText(lines.join(""));
-    const center = (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
-    lines.forEach((line, i) => {
-      const y = 343 + center + (i - (lines.length - 1) / 2) * lead;
-      ctx.fillStyle = hot ? "#ba1806" : "#0b43b8";
-      ctx.fillText(line, 52, y + size * 0.05, width);
-      ctx.fillStyle = hot ? INK : "#fff";
-      ctx.fillText(line, 52, y, width);
-    });
-    return;
+  // Search the same four-pixel steps, keeping the largest uncut version.
+  let lo = 48, hi = 132;
+  let size = lo, lines: string[] = [];
+  const spacing = indic ? 1.32 : 1.05;
+  while (lo <= hi) {
+    const mid = 4 * Math.floor((lo + hi) / 8);
+    ctx.font = `800 ${mid}px ${family}`;
+    const fit = wrap(ctx, text, width, Math.floor(440 / (mid * spacing)), mid === 48);
+    if (fit.clipped && mid > 48) hi = mid - 4;
+    else {
+      size = mid;
+      lines = fit.lines;
+      lo = mid + 4;
+    }
   }
+  ctx.font = `800 ${size}px ${family}`;
+  const metrics = ctx.measureText(lines.join(""));
+  const center = (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
+  lines.forEach((line, i) => {
+    const y = 343 + center + (i - (lines.length - 1) / 2) * size * spacing;
+    ctx.fillStyle = hot ? "#ba1806" : "#0b43b8";
+    ctx.fillText(line, 52, y + size * 0.05, width);
+    ctx.fillStyle = hot ? INK : "#fff";
+    ctx.fillText(line, 52, y, width);
+  });
 }
 
 /** The two heads lean across the same torn edge as the message on stage. */
