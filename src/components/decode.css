@@ -72,8 +72,9 @@
   .decode-dock form .button { width: 100%; }
   .decode-dock .link, .decode-dock .text-button { font-size: 1rem; }
   .decode-dock textarea { font-size: 1.0625rem; }
-  .decode-mood { margin: 1rem 0 0.7rem; }
+  .decode-mood { font-size: clamp(2.1rem, 10vw, 3rem); margin: 1rem 0 0.7rem; }
   .decode-answer dl { gap: 0.45rem 0.8rem; margin: 1.1rem 0; }
+  .decode-answer dd { text-wrap: pretty; }
   .decode-answer .row { justify-content: space-between; }
   .decode-answer .row .button { width: 100%; }
   .decode-answer .text-button { min-height: 44px; }
