@@ -4,6 +4,7 @@ import { beforeAfter, followUp, percent, sharePicture } from "@/lib/card";
 import { LANGUAGES } from "@/lib/languages";
 import { formOf, problem, request } from "@/lib/request";
 import type { Filtered, Tone } from "@/lib/types";
+import type { Scene } from "./Stage";
 import { VoiceBooth } from "./VoiceBooth";
 
 const TONES: { id: Tone; label: string }[] = [
@@ -29,7 +30,7 @@ type Props = {
   recipient: string;
   recipientLabel: string;
   onPractice?: (call: { recipient: string; message: string; lang: string }) => void;
-  onShow: (text: string, fight: number) => void;
+  onScene: (scene: Scene) => void;
 };
 
 function ToneSwitch({ tone, choose }: { tone: Tone; choose: (tone: Tone) => void }) {
@@ -73,7 +74,7 @@ function silence(sound: HTMLAudioElement | null) {
 }
 
 /** The message you can really send: edit it, translate it, hear it, test it, send it. */
-export function Slip({ rant, result, recipient, recipientLabel, onShow, onPractice }: Props) {
+export function Slip({ rant, result, recipient, recipientLabel, onScene, onPractice }: Props) {
   const [tone, setTone] = useState<Tone>("polite");
   const [lang, setLang] = useState("spoken");
   const [gender, setGender] = useState<"Male" | "Female">("Male");
@@ -104,9 +105,13 @@ export function Slip({ rant, result, recipient, recipientLabel, onShow, onPracti
 
   // Typing should not redraw the lettering on every key.
   useEffect(() => {
-    const timer = setTimeout(() => onShow(shown.headline || shown.text, shown.fight), shown.edited ? 450 : 0);
+    const show = () => onScene({
+      text: shown.headline || shown.text, heat: shown.fight, act: copied ? "smug" : "present",
+    });
+    if (!shown.edited || copied) return show();
+    const timer = setTimeout(show, 450);
     return () => clearTimeout(timer);
-  }, [onShow, shown.headline, shown.text, shown.fight, shown.edited]);
+  }, [onScene, shown.headline, shown.text, shown.fight, shown.edited, copied]);
   useEffect(() => {
     setPlaying("");
     setBusy("");

@@ -1,11 +1,11 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import type { Creature } from "@/lib/stage/creature";
+import type { Act, Creature } from "@/lib/stage/creature";
 import { forStage, type Box } from "@/lib/stage/raster";
 import { Renderer, roomAt, type Motion, type Sculpture } from "@/lib/stage/renderer";
 
 /** With `sent`, both sides show at once: `text` on the left, `sent` on the right, one of them angry. */
-export type Scene = { text: string; heat: number; sent?: string };
+export type Scene = { text: string; heat: number; sent?: string; act?: Exclude<Act, "startled"> };
 type Props = { scene: Scene; level: RefObject<number>; layout: string };
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
@@ -59,14 +59,20 @@ const skipEvents = ["pointerdown", "keydown", "input", "wheel", "touchstart", "c
 function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail: () => void) {
   const canvas = document.createElement("canvas");
   const body = document.createElement("canvas");
+  const actor = document.createElement("button");
   const lip = document.createElement("div");
   const renderer = new Renderer(canvas);
-  body.className = "creature";
+  actor.className = "creature";
+  actor.type = "button";
+  actor.setAttribute("aria-label", "Poke the mascot");
+  actor.append(body);
   lip.className = "counter-edge";
   root.append(canvas, lip);
-  cast.append(body);
+  cast.append(actor);
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   let creature: Creature | null = null;
+  let acting: Act | undefined;
+  let intensity = -1;
   let frame = 0, before = 0, time = 0;
   let stopped = false, awake = false;
   let intro = !still.matches;
@@ -88,6 +94,10 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   const eyes = { x: 0, y: 0, toX: 0, toY: 0 };
   const request = () => {
     if (!frame && !stopped && !document.hidden) frame = requestAnimationFrame(tick);
+  };
+  actor.onclick = () => {
+    creature?.poke();
+    request();
   };
   const skip = () => {
     if (!intro) return;
@@ -122,7 +132,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       force = true;
     }
     if (next.flip || next.served || next.sent === undefined || (previous && next.text !== previous.text)) skip();
-    if (still.matches || next.flip !== previous?.flip || !next.served) transfer = undefined;
+    if (still.matches || next.flip || next.flip !== previous?.flip || !next.served) transfer = undefined;
     else if (!previous.served && shown) transfer = { from: edge, age: 0 };
     if (document.hidden) return;
     request();
@@ -134,8 +144,8 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
         previous.served === next.served && (previous.heat > .45) === (next.heat > .45)) return;
     seat = place;
     if (resized) {
-      body.style.width = `${seat.width}px`;
-      body.style.height = `${seat.height}px`;
+      actor.style.width = `${seat.width}px`;
+      actor.style.height = `${seat.height}px`;
       fit();
     }
     if (!height || still.matches) ({ center, counter, height } = seat);
@@ -180,8 +190,8 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     const yaw = step(turn, .18, 1);
     const pivot = step(turn, 0, .82);
     const flip = yaw >= .5;
-    if (transfer) transfer.age += dt;
     const hand = transfer?.age ?? Infinity;
+    if (transfer) transfer.age += dt;
     const taking = hand < .32;
     if (ready && target.flip === flip && !taking) {
       // Keep the baseline steady while the user types or backspaces.
@@ -202,16 +212,16 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     const heat = target.heat;
     const beat = reduced ? 3.2 : time;
     const bite = intro ? step(age, .72, 1.07) : step(hand, 0, .32);
-    const spit = intro ? step(age, 1.11, 1.58) : step(hand, .36, .76);
+    const spit = intro ? step(age, 1.11, 1.58) : step(hand, .48, .88);
     const chew = bite * (1 - spit);
     let aim: number = mood;
     if (intro) {
       aim = .32 * (1 - bite) - .32 * chew;
       edge = mix(1.23, .5, step(age, .91, 1.46)) - .052 * impact(age - 1.46);
     } else if (transfer) {
-      edge = mix(transfer.from, edgeOf(mood), step(hand, .2, .65));
+      edge = mix(transfer.from, edgeOf(mood), step(hand, .18, .62));
       if (taking && shown) aim = moodOf(shown);
-      if (hand >= .86) transfer = undefined;
+      if (hand >= .98) transfer = undefined;
     } else edge = mix(edge, edgeOf(mood), ease(8));
 
     if (reduced || dt > .36) { swing = aim; speed = 0; }
@@ -232,11 +242,20 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     volume = mix(volume, reduced ? 0 : clamp(level.current), ease(18));
     const look: [number, number] = [eyes.x, eyes.y];
     const voice = reduced ? .55 : babble(beat);
+    // The paper and the words come out together, after the gulp has crossed the neck.
+    const cue = hand < .6 && target.act !== "smug" ? "swallow" : target.act ?? "idle";
+    const changed = cue !== acting;
+    if (creature && (changed || heat !== intensity)) {
+      creature.act(cue, { heat });
+      acting = cue;
+      intensity = heat;
+      actor.dataset.act = cue;
+    }
     // On software renderers, give the lettering its own frames between costly poses.
     const animate = quality > .65 || !lag || reduced || redraw || !awake || mirrored !== (pivot >= .5) || !!transfer;
     mirrored = pivot >= .5;
     if (redraw) creature?.resize(Math.round(seat.width * quality), Math.round(seat.height * quality));
-    const drawn = (animate || ++poseFrame % 3 === 0) && creature?.draw({
+    const drawn = (animate || changed || ++poseFrame % 3 === 0) && creature?.draw({
       mood: Math.max(-1.1, Math.min(1.1, swing)),
       yell: Math.min(1, Math.max(volume * 1.15, voice * .82, chew)),
       talk: Math.max(voice, chew), time: beat, look, flip: mirrored,
@@ -244,13 +263,13 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     redraw = false;
     if (drawn && !awake) {
       awake = true;
-      body.dataset.awake = "";
+      actor.dataset.awake = "";
     }
     const scale = height / seat.height;
     const angle = (pivot >= .5 ? pivot - 1 : pivot) * Math.PI;
     const sx = scale * (1 + .054 * chew);
     const sy = scale * (.85 + .15 * Math.cos(angle) - .055 * chew);
-    body.style.transform = `translate(${center - seat.width / 2}px, ${counter - seat.height / 1.1}px) perspective(${seat.width * 2.2}px) rotateY(${angle}rad) scale(${sx}, ${sy})`;
+    actor.style.transform = `translate(${center - seat.width / 2}px, ${counter - seat.height / 1.1}px) perspective(${seat.width * 2.2}px) rotateY(${angle}rad) scale(${sx}, ${sy})`;
 
     lip.style.transform = `translateY(${counter}px)`;
 
@@ -275,8 +294,8 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
           dent = .52 * impact(age - 1.58);
         }
       } else if (transfer) {
-        pull = taking || ready || shown !== target ? bite : 1 - spit;
-        dent = .47 * impact(hand - .76);
+        pull = taking || !shown.served ? bite : 1 - spit;
+        dent = .47 * impact(hand - .88);
       } else if (!reduced && shown.sent === undefined && !turn && hot) {
         drop = .53 * (1 - clamp(age / .14) ** 3);
         dent = .65 * impact(age - .14);
@@ -332,7 +351,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       creature?.dispose();
       canvas.remove();
       lip.remove();
-      body.remove();
+      actor.remove();
       document.documentElement.style.removeProperty("--room");
     },
   };
@@ -382,8 +401,8 @@ export function Stage({ scene, level, layout }: Props) {
   }, [level, plain]);
 
   useEffect(() => {
-    engine.current?.update({ text, sent, heat: scene.heat, flip, served });
-  }, [text, sent, scene.heat, flip, served, level]);
+    engine.current?.update({ text, sent, heat: scene.heat, act: scene.act, flip, served });
+  }, [text, sent, scene.heat, scene.act, flip, served, level]);
 
   return (
     <>
@@ -397,7 +416,7 @@ export function Stage({ scene, level, layout }: Props) {
           </div>
         )}
       </div>
-      <div ref={cast} className="cast" data-front={!served} aria-hidden="true" />
+      <div ref={cast} className="cast" data-front={!served} />
     </>
   );
 }

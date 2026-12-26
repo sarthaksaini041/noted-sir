@@ -182,7 +182,7 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
         }
       } else if (source.type.startsWith("audio/") || /\.(opus|ogg|m4a|mp3|wav|aac)$/i.test(source.name)) {
         setPhase("listening");
-        onScene({ text: "Hmm…", heat: 0.04 });
+        onScene({ text: "Hmm…", heat: 0.04, act: "chew" });
         const { clips, cut } = await toClips(source, 29, 4).catch(() => {
           throw new Error("Your browser can't open that audio. Try an MP3 or an M4A.");
         });
@@ -192,7 +192,7 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
         text = parts.map((p) => p.text).join(" ");
       } else {
         setPhase("reading");
-        onScene({ text: "Hmm…", heat: 0.04 });
+        onScene({ text: "Hmm…", heat: 0.04, act: "chew" });
         setUpload(source);
         const small = await shrink(source).catch(() => {
           throw new Error("I couldn't open that file. Try a PNG, a JPG or a PDF.");
@@ -220,17 +220,19 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
       text = text.slice(0, 3000);
       setMessage(text);
       setPhase("thinking");
-      onScene({ text, heat: 0.04 });
+      onScene({ text, heat: 0.04, act: "chew" });
       const [decoded] = await Promise.all([request<Decoded>("decode", { message: text }), wait(still ? 0 : 880)]);
       await check();
       setAnswer({ ...decoded, message: text });
-      onScene({ text: decoded.headline, heat: HEAT[decoded.mood] ?? 0.6 });
+      const reveal = { text: decoded.headline, heat: HEAT[decoded.mood] ?? 0.6 };
       if (!still) {
+        onScene({ ...reveal, act: "peel" });
         setPhase("tearing");
         // Start the hold from a painted frame, even if the stage was slow to switch heads.
         await new Promise((resolve) => requestAnimationFrame(resolve));
-        await wait(900);
+        await wait(600);
       }
+      onScene({ ...reveal, act: "present" });
       setPhase("done");
     } catch (e) {
       if (id !== run.current) return;

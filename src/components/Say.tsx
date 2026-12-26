@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { micProblem, record, toClips, type Recording } from "@/lib/audio";
 import { formOf, problem, request } from "@/lib/request";
 import type { Filtered } from "@/lib/types";
@@ -95,31 +95,20 @@ const CHEWS = [
   "Still chewing…",
 ];
 
-function Chewing({ level, cancel }: { level: RefObject<number>; cancel: () => void }) {
+function Chewing({ cancel }: { cancel: () => void }) {
   const [beat, setBeat] = useState(0);
   useEffect(() => {
-    let ticks = 0;
     const timer = setInterval(() => {
-      if (document.hidden) return;
-      if (!still()) level.current = [1, 0.1, 0.85, 0, 0][ticks % 5];
-      if (++ticks % 20 === 0) setBeat((n) => Math.min(n + 1, CHEWS.length - 1));
-    }, 150);
-    return () => {
-      clearInterval(timer);
-      level.current = 0;
-    };
-  }, [level]);
+      if (!document.hidden) setBeat((n) => Math.min(n + 1, CHEWS.length - 1));
+    }, 3000);
+    return () => clearInterval(timer);
+  }, []);
   return (
     <>
       <h1 role="status">{CHEWS[beat]}</h1>
-      <div className="chewing">
-        <span className="jaws" aria-hidden="true">
-          <b>#!?!</b>
-        </span>
-        <button className="text-button" onClick={cancel}>
-          Cancel
-        </button>
-      </div>
+      <button className="text-button live-control" onClick={cancel}>
+        Cancel
+      </button>
     </>
   );
 }
@@ -136,6 +125,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, onPractice
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState("");
   const recording = useRef<Recording | null>(null);
+  const [preview, setPreview] = useState("Bolo!");
   const session = useRef<AbortController | null>(null);
   const dock = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -160,7 +150,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, onPractice
       window.scrollTo(0, 0);
       heading.current?.focus({ preventScroll: true });
     } else {
-      dock.current?.querySelector<HTMLElement>("textarea, .primary, .live-control, .chewing button")?.focus();
+      dock.current?.querySelector<HTMLElement>("textarea, .primary, .live-control")?.focus();
     }
   }, [phase]);
 
@@ -179,7 +169,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, onPractice
     if (phase !== "typing") return;
     level.current = typed ? heat : 0;
     const words = lastWords(typed) || "Bolo!";
-    const timer = setTimeout(() => onScene({ text: words, heat }), 90);
+    const timer = setTimeout(() => onScene({ text: words, heat, act: typed ? "rage" : "idle" }), 90);
     const settle = setTimeout(() => {
       level.current = 0;
       setHeat(heatOf(typed, 0));
@@ -190,6 +180,11 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, onPractice
       level.current = 0;
     };
   }, [phase, typed, heat, level, onScene]);
+
+  useEffect(() => {
+    if (phase === "recording")
+      onScene({ text: preview, heat, act: heat > .64 ? "rage" : "listen" });
+  }, [phase, preview, heat, onScene]);
 
   function cancel() {
     session.current?.abort();
@@ -239,8 +234,10 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, onPractice
         const { clips } = await toClips(current.soFar(), MAX_SECONDS, 1);
         if (recording.current !== current) return;
         const { text } = await request<{ text: string }>("listen", formOf({ audio: clips[0], live: "1" }));
-        if (recording.current === current && text)
-          onScene({ text: lastWords(text), heat: heatOf(text, level.current) });
+        if (recording.current === current && text) {
+          setPreview(lastWords(text));
+          setHeat(heatOf(text, level.current));
+        }
       } catch {
         // Only a preview. The complete recording is transcribed on stop.
       }
@@ -262,9 +259,10 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, onPractice
       }, signal);
       if (signal.aborted) return;
       recording.current = current;
+      setPreview("Bolo!");
+      setHeat(.48);
       setSeconds(0);
       setPhase("recording");
-      onScene({ text: "Bolo!", heat: 0.8 });
       void follow(current);
     } catch (e) {
       if (signal.aborted) return;
@@ -279,7 +277,9 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, onPractice
     const signal = session.current?.signal;
     if (!current || !signal) return;
     recording.current = null;
+    level.current = 0;
     setPhase("working");
+    onScene({ text: preview, heat, act: "chew" });
     try {
       const { clips } = await toClips(await current.stop(), MAX_SECONDS, 1);
       if (signal.aborted) return;
@@ -305,7 +305,8 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, onPractice
         if (signal.aborted) return;
         const soFar = words.slice(0, i + 1).join(" ");
         const intensity = heatOf(soFar, (i + 1) / words.length);
-        if (i % WORDS_ON_STAGE === 0) onScene({ text: words.slice(i, i + WORDS_ON_STAGE).join(" "), heat: intensity });
+        if (i % WORDS_ON_STAGE === 0)
+          onScene({ text: words.slice(i, i + WORDS_ON_STAGE).join(" "), heat: intensity, act: "rage" });
         setHeat(intensity);
         setSaid(soFar);
         level.current = intensity;
@@ -333,7 +334,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, onPractice
     const signal = begin();
     setTyped(text);
     setPhase("working");
-    onScene({ text: lastWords(text), heat: 0.98 });
+    onScene({ text: lastWords(text), heat: 0.98, act: "chew" });
     try {
       const [filtered] = await Promise.all([
         request<Filtered>("filter", { rant: text, recipient: to, replyingTo }),
@@ -350,8 +351,6 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, onPractice
       setPhase("typing");
     }
   }
-
-  const show = useCallback((text: string, heat: number) => onScene({ text: text.trim() || "…", heat }), [onScene]);
 
   function back(fresh: boolean) {
     setResult(null);
@@ -378,7 +377,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, onPractice
             result={result}
             recipient={recipient}
             recipientLabel={recipient}
-            onShow={show}
+            onScene={onScene}
             onPractice={onPractice}
           />
           {result.serious > 0.6 && (
@@ -538,7 +537,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, onPractice
             </div>
           </>
         )}
-        {phase === "working" && <Chewing level={level} cancel={cancel} />}
+        {phase === "working" && <Chewing cancel={cancel} />}
       </div>
     </div>
   );
