@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { Creature } from "@/lib/stage/creature";
 import { forStage, type Box } from "@/lib/stage/raster";
 import { Renderer, roomAt, type Motion, type Sculpture } from "@/lib/stage/renderer";
@@ -341,12 +341,32 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
 export function Stage({ scene, level, layout }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const cast = useRef<HTMLDivElement>(null);
+  const words = useRef<HTMLDivElement>(null);
   const engine = useRef<ReturnType<typeof play> | null>(null);
   const [plain, setPlain] = useState(false);
   const text = forStage(scene.text) || "…";
   const sent = scene.sent === undefined ? undefined : forStage(scene.sent);
   const flip = layout.startsWith("decode");
   const served = layout.endsWith("served");
+
+  // The counter can grow with a resized textarea, an error, or a long recipient.
+  // Give the plain type the same space between nav and counter as the sculpture.
+  useLayoutEffect(() => {
+    const box = words.current;
+    const hole = document.querySelector<HTMLElement>("[data-stage-hole]");
+    const nav = document.querySelector("nav");
+    if (!plain || !box || !hole || !nav) return;
+    const fit = () => {
+      box.style.top = `${nav.offsetHeight}px`;
+      box.style.width = `${hole.offsetWidth}px`;
+      box.style.height = `${Math.max(0, hole.offsetHeight - (served ? nav.offsetHeight : 0))}px`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(hole);
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, [plain, layout, served]);
 
   useEffect(() => {
     if (plain) return;
@@ -370,8 +390,10 @@ export function Stage({ scene, level, layout }: Props) {
       <div ref={host} className="stage" data-served={served} aria-hidden="true">
         {plain && (
           <div className="stage-plain" data-split={sent !== undefined} data-hot={scene.heat > .45}>
-            <p>{text}</p>
-            {sent !== undefined && <p>{sent}</p>}
+            <div ref={words}>
+              <p>{text}</p>
+              {sent !== undefined && <p>{sent}</p>}
+            </div>
           </div>
         )}
       </div>
