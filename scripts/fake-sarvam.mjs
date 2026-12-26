@@ -8,7 +8,7 @@ const DRAFTS = {
   firm: { headline: "Monday it is", text: "Main Sunday ko kaam nahi karunga. Monday ko dekhunga.", english: "I will not work on Sunday. I will look at it on Monday." },
   final: { headline: "No Sunday work", text: "Sunday ko kaam nahi hoga. Yeh aakhri baar bol raha hoon.", english: "There will be no work on Sunday. This is the last time I am saying it." },
 };
-const DECODED = { headline: "Stop ignoring me", meaning: "They are annoyed that you have not replied.", wants: "Reply today.", watchOut: "The deadline is today." };
+const DECODED = { headline: "Stop ignoring me", meaning: "They’re still waiting for an answer to their last email.", wants: "Send an update.", watchOut: "They expect it by the end of today." };
 
 const answers = {
   "/v2/chat/completions": (body) => {
@@ -19,6 +19,8 @@ const answers = {
   "/v2/systemone": (body) => ({
     answers: Object.fromEntries(
       Object.entries(body.questions).map(([name, q]) => {
+        if (name === "mood") return [name, { choice: "annoyed" }];
+        if (name === "needsReply") return [name, { noul: 0.95 }];
         const angry = /unfiltered rant/.test(q.instructions);
         return [name, { noul: angry ? 0.92 : name === "same" || name === "english" ? 0.95 : 0.06, choice: q.criteria ? Object.keys(q.criteria).at(-2) : "" }];
       }),
