@@ -1,6 +1,7 @@
 """Sculpts the Noted, Sir mascot and exports it for the web.
 
     blender -b --factory-startup --python mascot/build.py -- [--preview out.png] [--glb out.glb]
+    gltf-transform meshopt out.glb public/mascot.glb
 
 Shapes are distance fields melted together and turned into meshes, so everything looks grown, not assembled.
 Coordinates are y up and z towards the viewer, as on the web. `mesh` turns them into Blender's.
@@ -47,9 +48,9 @@ def material(name, color, rough, metal=0., coat=0., emit=0.):
     m["tint"] = color; b.inputs["Roughness"].default_value = rough; b.inputs["Metallic"].default_value = metal; b.inputs["Coat Weight"].default_value = coat; b.inputs["Coat Roughness"].default_value = .06
     return m
 MAT = dict(
-    hide=material("hide", (.018, .010, .014), .34, .15, 1.), latex=material("latex", (.90, .91, .96), .30, 0, .7),
-    tooth=material("tooth", (.93, .84, .62), .22, 0, .6), white=material("white", (.97, .97, .95), .12, 0, 1.),
-    eye=material("eye", (1, 1, 1), .06, 0, 1.), wet=material("wet", (.75, .03, .06), .20, 0, 1.),
+    hide=material("hide", (.014, .009, .018), .34, .12, .66), latex=material("latex", (.90, .91, .96), .34, 0, .52),
+    tooth=material("tooth", (.98, .88, .72), .26, 0, .42), white=material("white", (.97, .97, .95), .12, 0, 1.),
+    eye=material("eye", (1, 1, 1), .06, 0, 1.), wet=material("wet", (.88, .028, .09), .27, 0, .60),
     cloth=material("cloth", (.82, .03, .03), .55), tape=material("tape", (.80, .76, .66), .62), ink=material("ink", (.02, .015, .02), .3, 0, .6),
     water=material("water", (.10, .40, 1.), .05, 0, 1.))
 to_blender = lambda v: np.stack([v[:, 0], -v[:, 2], v[:, 1]], -1)
@@ -124,13 +125,27 @@ def ball(r, rings, colors, sides=28):
 def eyeball(name, at, r, iris, pupil, whites, rim, parent):
     e = .012; A = [pupil * .5, pupil - e, pupil + e, (pupil + iris) / 2, iris - e, iris + e, iris + .25, 1.0, 1.35, 1.7, 2.3, 2.9]
     ink = (.004, .002, .006); C = [ink, ink, whites[1], whites[1], whites[2], whites[0], whites[0], whites[0], rim, rim, rim, rim]
-    v, f, c = ball(r, A, C); return mesh(name, v, f, "eye", lambda *_: c, parent, at)
+    v, f, c = ball(r, A, C, 36)
+    # A dark limbal ring and two little enamel dots stay readable when the eye turns out of the key light.
+    c[1:1 + 5 * 36] *= (1 - .42 * v[1:1 + 5 * 36, 1:2] / r)
+    for x, y, size in ((-.21, .19, .125), (.17, -.14, .060)):
+        glint, faces, _ = ball(r * size, [.38, .8, 1.2, 1.6, 2.1], [(1.,)*3] * 5, 12)
+        v, f = merge([(v, f), (glint + V(x, y, math.sqrt(1 - x*x - y*y) - size * .38) * r, faces)])
+        c = np.vstack((c, np.ones_like(glint)))
+    return mesh(name, v, f, "eye", lambda *_: c, parent, at)
+
+def sway(o, start, end, amount):
+    # Only the free ends flex. The roots stay welded to the head even through a jaw change.
+    def bend_tip(p):
+        t = step(start, end, p[:, 1])
+        return p + np.stack([t * amount, -p[:, 0] * t * amount * .5, 0 * t], -1)
+    shape(o, "sway", bend_tip)
 
 # ================================================================ the beast
 JAW = V(0, -.06, -.02)                                   # the hinge
 MOUTH, GAPE = V(0, -.235, .50), (.41, .235)
 BE = [((-.225, .135, .47), .175), ((.225, .125, .50), .125)]
-horn = curve([(.36, .34, .12), (.60, .60, .02), (.74, .92, -.04), (.60, 1.22, .06)], 9)
+horn = curve([(.36, .34, .12), (.60, .60, .02), (.79, .94, -.04), (.59, 1.26, .08)], 9)
 def beast_full(p):
     m = mirror(p); d = egg(p, (0, .03, -.02), (.60, .57, .56))
     d = smin(d, egg(p, (0, -.20, .24), (.50, .36, .38)), .16)                  # muzzle
@@ -150,7 +165,7 @@ hole = lambda p: egg(p, (0, MOUTH[1], .52), (GAPE[0], GAPE[1], .62))
 def beast(p): d = smin(beast_full(p), rim(p) - .052, .06); return smax(d, -hole(p), .035) + .0035 * lumps(p, 26)
 def beast_color(p, c):
     inside = step(.045, .0, hole(p)) * step(.70, .50, p[:, 2]); depth = step(.45, -.05, p[:, 2])[:, None]
-    c = c * (1 - inside[:, None]) + inside[:, None] * (V(.42, .008, .02) * (1 - depth) + V(.95, .10, .01) * depth)
+    c = c * (1 - inside[:, None]) + inside[:, None] * (V(.38, .008, .028) * (1 - depth) + V(.035, .001, .009) * depth)
     glow = np.maximum.reduce([step(r * 1.45, r * 1.02, L(p - V(*k))) for k, r in BE])[:, None]; return c * (1 - glow) + glow * V(.30, .012, .01)
 def turn(p, angle, w=1.):  # rotates about the jaw hinge
     q = p - JAW; a = angle * w; c, s = np.cos(a), np.sin(a); return np.stack([q[:, 0], q[:, 1] * c - q[:, 2] * s, q[:, 1] * s + q[:, 2] * c], -1) + JAW
@@ -161,8 +176,8 @@ def jaw_shapes(o):
     shape(o, "shut", lambda p: turn(p, SHUT, w)); shape(o, "scream", lambda p: turn(p, SCREAM, w) + np.stack([0 * w, .05 * step(-.1, .5, p[:, 1]) * step(0, .4, p[:, 2]), 0 * w], -1))
 
 B = node("beast")
-skin = solid("beast_skin", beast, (-.95, -.86, -.70), (.95, 1.36, .86), .0135, "hide", .30, beast_color, B); jaw_shapes(skin)
-quills = []; N = 330
+skin = solid("beast_skin", beast, (-.95, -.86, -.70), (.95, 1.36, .86), .0135, "hide", .30, beast_color, B); jaw_shapes(skin); sway(skin, .58, 1.26, .14)
+quills = []; flex = []; N = 330
 for i in range(N):
     y = 1 - 2 * (i + .5) / N; a = i * 2.39996; r = math.sqrt(1 - y * y); d = np.array([r * math.cos(a), y, r * math.sin(a)])
     if d[2] > .50 - .15 * abs(d[0]) or (d[1] < -.78): continue
@@ -170,9 +185,16 @@ for i in range(N):
     for _ in range(40): p = p - d[None] * np.maximum(beast(p), -.01)[:, None] * .7
     if L(p)[0] < .3 or (p[0, 1] > .72): continue
     mane = math.exp(-((d[2] - .18) / .24) ** 2); k = rng.random()
-    length = .10 + .16 * k + mane * (.18 + .55 * k ** 1.7); out = d + V(0, .10, -.25 * (1 - mane)); sway = np.cross(d, (0, 0, 1)) * (rng.random() - .5) * .8 + V(0, .16, -.12)
-    quills.append(thorn(p[0], out, length, .028 + .040 * length, sway))
+    length = .10 + .16 * k + mane * (.18 + .55 * k ** 1.7); out = d + V(0, .10, -.25 * (1 - mane)); curl = np.cross(d, (0, 0, 1)) * (rng.random() - .5) * .8 + V(0, .16, -.12)
+    # Clear the horns and the neighbouring face. Leave a few much longer, swept-back guard hairs.
+    cap = 1.32 - .29 * max(0, d[0]) - .40 * abs(d[0] * d[1]) + .10 * k
+    length = min(length, cap - L(p)[0])
+    if length < .08: continue
+    v, f = thorn(p[0], out, length, .029 + .040 * length, curl)
+    quills.append((v, f))
+    flex.append(np.cross((0, 0, -.31), v - p) * step(.04, length, L(v - p))[:, None])
 q = mesh("beast_quills", *merge(quills), "hide", lambda p, c: c + step(.75, 1.35, L(p))[:, None] * V(.16, .004, .004), B); jaw_shapes(q)
+shape(q, "sway", lambda p: p + np.concatenate(flex))
 def fang(a, size, up):
     x, y = GAPE[0] * .93 * math.cos(a), GAPE[1] * .93 * math.sin(a) + MOUTH[1]; z = .585 - .95 * x * x - .30 * (y + .15) ** 2
     d = V(-x * .35 + (rng.random() - .5) * .10, up, .10); return thorn((x, y - up * .012, z), d, size, .046 + .10 * size, (0, 0, -.18), 7, 9)
@@ -188,7 +210,7 @@ v, f = sweep(path, rad, 20, .50, (1, 0, 0), lambda u, a: -.38 * math.exp(-((a - 
 tongue = mesh("beast_tongue", v - JAW, f, "wet", None, J)
 shape(tongue, "lick", lambda p: p + np.stack([.22 * step(.5, .85, p[:, 2]) + .20 * step(-.35, -.75, p[:, 1]), .10 * step(.5, .85, p[:, 2]) + .06 * step(-.35, -.75, p[:, 1]), .10 * step(-.35, -.75, p[:, 1])], -1))
 shape(tongue, "hide", lambda p: p * V(.8, .35, .42) + V(0, -.06, .05))
-for i, ((c, r), s) in enumerate(zip(BE, "LR")): eyeball(f"beast_eye{s}", c, r, .62 if i else .54, .27 if i else .20, [(1., .62, .03), (1., .10, .0), (.55, .02, 0)], (.75, .06, .01), B)
+for i, ((c, r), s) in enumerate(zip(BE, "LR")): eyeball(f"beast_eye{s}", c, r, .64 if i else .56, .35 if i else .29, [(1., .62, .03), (1., .10, .0), (.21, .006, 0)], (.75, .06, .01), B)
 def strip(cx, cy, tilt, w, h, off):  # tape that hugs the shut mouth
     v, n, m = [], 34, 7; ca, sa = math.cos(tilt), math.sin(tilt)
     for i in range(n):
@@ -198,7 +220,7 @@ def strip(cx, cy, tilt, w, h, off):  # tape that hugs the shut mouth
     v = np.array(v, np.float32); shutface = lambda p: smin(smin(egg(p, (0, .03, -.02), (.60, .57, .56)), egg(p, (0, -.20, .24), (.50, .34, .43)), .16), egg(p, (0, -.20, .30), (.44, .15, .40)), .06)
     for _ in range(60): v[:, 2] -= np.clip(shutface(v) - off, -.05, .2) * .7
     v[:, 2] = np.maximum(v[:, 2], .05); return v, [(i * m + j, (i + 1) * m + j, (i + 1) * m + j + 1, i * m + j + 1) for i in range(n - 1) for j in range(m - 1)]
-TAPE = node("tape", parent=B); tape = join("beast_tape", [mesh("t", *strip(0, -.20, t, 1.06, .20, o), "tape", None, TAPE) for t, o in ((.30, .030), (-.24, .040))], TAPE)
+TAPE = node("tape", parent=B); tape = join("beast_tape", [mesh("t", *strip(0, -.20, t, 1.06, .22, o), "tape", None, TAPE) for t, o in ((.30, .066), (-.24, .086))], TAPE)
 m = tape.modifiers.new("s", "SOLIDIFY"); m.thickness = .012; m.offset = 1; bpy.context.view_layer.objects.active = tape; bpy.ops.object.modifier_apply(modifier="s")
 
 # ================================================================ the balloon
@@ -251,6 +273,11 @@ def worry(p):  # the smile shrinks and wobbles
 def talk(p): k = step(.15, .02, grin(p)) * step(.1, .25, p[:, 2]); y = p[:, 1] + .205 - 1.02 * p[:, 0] ** 2; return p + np.stack([0 * k, k * np.clip(y * 1.3, -.11, .035), 0 * k], -1)
 C = node("calm")
 skin = solid("calm_skin", calm, (-.80, -.92, -.66), (.80, 1.18, .80), .0112, "latex", .26, calm_color, C); shape(skin, "worry", worry); shape(skin, "talk", talk)
+sway(skin, .63, 1.11, .19)
+def puff(p):
+    t = step(.25, .07, L((mirror(p) - V(.48, -.16, .34)) * V(1., 1., .8)))
+    return p + np.stack([np.sign(p[:, 0]) * t * .095, -.035 * t, .105 * t], -1)
+shape(skin, "puff", puff)
 def tooth(x0, x1, up):  # one very regular tooth on the curve of the smile
     bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); bmesh.ops.bevel(bm, geom=bm.edges[:] + bm.verts[:], offset=.14, segments=3, profile=.6, affect="EDGES"); bm.verts.ensure_lookup_table()
     v = np.array([q.co[:] for q in bm.verts]); f = [[w.index for w in q.verts] for q in bm.faces]; bm.free(); v[:, 0] = (x0 + x1) / 2 + v[:, 0] * (x1 - x0) * .985; h = .098
@@ -259,12 +286,12 @@ edges = np.array([0, .098, .180, .250, .312, .366]); teeth = [tooth(s * a, s * b
 v, f = merge(teeth); f = [q for q in f]; dent = mesh("calm_teeth", v, f, "white", lambda p, c: np.where(((p[:, 0] > .182) & (p[:, 0] < .249) & (p[:, 1] + .205 - 1.02 * p[:, 0] ** 2 > 0))[:, None], V(1., .52, .05), c), C); shape(dent, "worry", lambda p: worry(p) * V(1, 1, 1) + V(0, 0, -.03))
 shape(dent, "talk", lambda p: p + np.stack([0 * p[:, 0], np.where(p[:, 1] + .205 - 1.02 * p[:, 0] ** 2 < 0, -.085, .012), 0 * p[:, 0]], -1))
 for i, ((c, r), s) in enumerate(zip(CE, "LR")):
-    eyeball(f"calm_eye{s}", c, r, .60, .30, [(.93, .95, 1.), (.02, .22, 1.), (.0, .04, .45)], (.8, .84, 1.), C)
+    eyeball(f"calm_eye{s}", c, r, .61, .38, [(.93, .95, 1.), (.02, .22, 1.), (.002, .012, .13)], (.8, .84, 1.), C)
     # The lid is half a shell. Turning it closes the eye.
     n, k, R = 28, 12, r * 1.11; v = []
     for shell in (R, r * 1.02): v += [(shell * math.cos(a) * math.cos(b), shell * math.sin(b), shell * math.sin(a) * math.cos(b)) for b in np.linspace(.0, math.pi / 2 - .01, k) for a in np.linspace(0, 2 * math.pi, n, endpoint=False)]
     f = [(j * n + i2, j * n + (i2 + 1) % n, (j + 1) * n + (i2 + 1) % n, (j + 1) * n + i2) for j in range(k - 1) for i2 in range(n)]; f = [q[::-1] for q in f] + [tuple(x + n * k for x in q) for q in f]
-    f += [((i2 + 1) % n, i2, i2 + n * k, (i2 + 1) % n + n * k) for i2 in range(n)]; mesh(f"calm_lid{s}", v, f, "latex", None, C, c)
+    f += [((i2 + 1) % n, i2, i2 + n * k, (i2 + 1) % n + n * k) for i2 in range(n)]; mesh(f"calm_lid{s}", v, f, "latex", lambda p, col: col * (.26 + .74 * step(.0, .031, p[:, 1:2])), C, c)
     b = curve([(-.115, -.02, 0), (0, .025, .02), (.115, -.02, -.01)], 12); sx = -1 if i == 0 else 1
     mesh(f"calm_brow{s}", *sweep(b, [.034 * math.sin(math.pi * min(.97, max(.05, u))) ** .5 for u in np.linspace(0, 1, 12)], 10, .8), "ink", None, C, (sx * .235, .405 - .02 * i, .475))
 for i, (x, y, z) in enumerate([(-.40, .36, .36), (.06, .45, .44), (.44, .30, .34)]):
@@ -300,7 +327,7 @@ beads = 7; bead = lambda y: (.125 + .075 * math.sqrt(abs(math.sin(math.pi * min(
 mesh("neck_calm", *merge(neck("c", "latex", bead, 99, 26)), "latex", lambda p, c: c * (.62 + .38 * step(.0, .5, np.abs(np.sin(math.pi * p[:, 1] * beads))))[:, None] * V(1, 1, 1))
 cord = lambda u, a: .13 * math.cos(a * 5 + u * 5) + .05 * math.cos(a * 9 - u * 7)
 spikes = [thorn((.15 * math.cos(a), y, .15 * math.sin(a)), (math.cos(a), .45, math.sin(a)), .13 + .20 * rng.random(), .032, (0, .35, 0)) for y, a in [(.10 + .82 * i / 21, i * 2.4) for i in range(22)]]
-mesh("neck_beast", *merge(neck("b", "hide", lambda y: .27 - .11 * math.sin(math.pi * min(1, y * 1.05)) ** .8, 40, 30, cord) + spikes), "hide")
+mesh("neck_beast", *merge(neck("b", "hide", lambda y: .27 - .11 * math.sin(math.pi * min(1, y * 1.05)) ** .8 - .12 * step(.65, 1., y), 40, 30, cord) + spikes), "hide")
 
 # ================================================================ body, leaning on the counter at y = -1.45
 FLOOR = -1.45; border = lambda p: .02 + .09 * np.sin(p[..., 1] * 7.5 + 1) + .045 * np.sin(p[..., 1] * 19) + .02 * np.sin(p[..., 1] * 41) + .05 * np.sin(p[..., 2] * 6)
@@ -315,13 +342,22 @@ def hand(p, r, ln, spread, n):  # fingers hook over the edge of the counter
 flip = lambda p: p * V(-1, 1, 1); clip = lambda d, p: smax(d, -2.0 - p[..., 1], .02)
 white_body = lambda p: clip(smin(smin(torso(p), arm(p), .10), hand(p, .062, .72, 1.12, 3)[0], .05), p)
 def white_half(p): return smax(white_body(p), border(p) - .10 - p[..., 0], .02)
-black_body = lambda p: clip(smin(smin(torso(p) - .022, arm(flip(p)) + .012, .10), hand(flip(p), .043, 1.12, 1.1, 4)[0], .05), p)
+talons = lambda p: hand(p, .053, .97, 1.12, 4)
+black_body = lambda p: clip(smin(smin(torso(p) - .022, arm(flip(p)) + .012, .10), talons(flip(p))[0], .05), p)
 def black_half(p): return smax(black_body(p), p[..., 0] - border(p), .045) + .0035 * lumps(p, 24)
 lo, hi = (-.25, -2.02, -.75), (1.62, -.70, 1.08)
 parts = [solid("body_calm", white_half, lo, hi, .016, "latex", .25)]
 black = [solid("body_beast", black_half, (-1.62, -2.02, -.75), (.32, -.70, 1.08), .016, "hide", .25)]
-claws = [thorn(np.array(t) * (-1, 1, 1) + (0, -.02, .012), (0, -1, .12), .17, .040, (0, 0, -.45), 8, 9) for t in hand(np.zeros((1, 3), np.float32), .043, 1.12, 1.1, 4)[1]] + [thorn((-.985, -1.41, .75), (.1, -1, .4), .13, .034, (0, 0, -.4), 8, 9)]
-mesh("claws", *merge(claws), "tooth", lambda p, c: c * V(.9, .75, .6))
+# Hooked nails taper out of the fingertips. Their points curl back towards the counter.
+def nail(tip, i):
+    t = np.linspace(0, 1, 10)
+    length = (.145, .177, .167, .137, .10)[i]
+    root = np.array(tip) * (-1, 1, 1)
+    path = [root + V((i - 1.4) * .018 * u, .018 - length * u, .012 + .17 * u - .18 * u*u) for u in t]
+    return sweep(path, .047 * (1 - t**1.4) ** .8 + .002, 12, .82, (0, 0, 1))
+tips = talons(np.zeros((1, 3), np.float32))[1] + [(.99, -1.39, .73)]
+mesh("claws", *merge([nail(tip, i) for i, tip in enumerate(tips)]), "tooth",
+     lambda p, c: c * (.24 + .76 * step(-1.55, -1.64, p[:, 1:2])) * V(.98, .80, .60))
 back = []
 for i in range(46):
     x, y = -.10 - 1.05 * rng.random(), -1.0 - .75 * rng.random(); p = np.array([[x, y + .9, .25 * rng.random() - .1]], np.float32); d = V(-.45 * abs(x), 1, .15); d /= np.linalg.norm(d); p = np.array([[x, -.55, -.35 + .55 * rng.random()]], np.float32)
@@ -389,7 +425,7 @@ def pose(kind):
     return bp, bs, cp, cs
 def necks(bp, bs, cp, cs):
     out = []
-    for n, r, h, s, off in (("neck_beast", (-.36, -1.12, -.14), bp, bs, (-.02, -.36, -.14)), ("neck_calm", (.37, -1.02, -.13), cp, cs, (0, -.64, -.02))):
+    for n, r, h, s, off in (("neck_beast", (-.36, -1.12, -.14), bp, bs, (-.02, -.36, -.31)), ("neck_calm", (.37, -1.02, -.13), cp, cs, (0, -.64, -.02))):
         e = np.array(h) + np.array(off) * s; r = np.array(r); L_ = np.linalg.norm(e - r); o = get(n); d = bpy.data.objects.new(n + "_bent", o.data.copy()); bpy.context.collection.objects.link(d); d["bent"] = 1
         d.data.vertices.foreach_set("co", to_blender(bend(o, r, r + (0, L_ * .42, .02), e - (0, L_ * .42, .02), e)).ravel().astype(np.float32)); o.hide_render = True; out.append(d)
     return out
