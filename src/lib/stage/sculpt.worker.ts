@@ -168,7 +168,7 @@ function addThorns(a: Float32Array, W: number, H: number, s: number, text: strin
   const used: Point[] = [];
   for (const p of points) {
     if (used.length > 130) break;
-    const gap = s * (indic ? 0.28 : 0.18 + 0.08 * p.k);
+    const gap = s * (indic ? 0.28 : 0.24 + 0.08 * p.k);
     if (used.some((u) => Math.abs(u.x - p.x) < gap && Math.abs(u.y - p.y) < gap)) continue;
     const outer = Math.min(1, Math.abs(p.x - cx) / ((right - left) / 2 + 1));
     const lean = p.nx + Math.sign(p.x - cx) * 0.35 * outer * outer;
@@ -188,9 +188,10 @@ function addThorns(a: Float32Array, W: number, H: number, s: number, text: strin
     const edge = (ay < 0 ? p.y < top + s * 0.45 : p.y > bottom - s * 0.45) ? 1.55 : 0.6;
     const wanted =
       s * (0.1 + 0.36 * rand() ** 1.8 + 0.12 * p.corner) * (0.55 + 0.75 * Math.abs(ay)) * edge * (outer > 0.94 ? 1.5 : 1);
-    const length = Math.min(wanted, free * 0.7, s * (indic ? 0.16 : 0.32));
+    // Leave clear space inside the phrase. Keep the long barbs at the two ends.
+    const length = Math.min(wanted, free * 0.6, s * (indic ? 0.16 : outer > 0.84 ? 0.28 : 0.18));
     const bend = (rand() - 0.5) * 0.55 + Math.sign(p.x - cx) * Math.sign(-ay) * 0.12;
-    blade(p.x, p.y, ax, ay, length, Math.min(s * 0.042, length * 0.24), bend, 1);
+    blade(p.x, p.y, ax, ay, length, Math.min(s * 0.035, length * 0.22), bend, 1);
   }
   if (!indic) for (const side of [-1, 1])
     for (const v of [-1, 1]) {
@@ -199,7 +200,7 @@ function addThorns(a: Float32Array, W: number, H: number, s: number, text: strin
         .filter((p) => Math.sign(p.x - cx) === side && Math.abs(p.x - x) < s * 0.35 && p.ny * v > 0.3)
         .sort((p, q) => v * (q.y - p.y))[0];
       if (!root) continue;
-      const room = Math.min(s * 0.4, v < 0 ? root.y - 6 : H - root.y - 6, (side < 0 ? root.x : W - root.x) * 1.6);
+      const room = Math.min(s * 0.32, v < 0 ? root.y - 6 : H - root.y - 6, (side < 0 ? root.x : W - root.x) * 1.6);
       if (room > s * 0.1) blade(root.x, root.y, side * 0.543, v * 0.84, room, s * 0.07, side * v * -0.42, 2);
     }
 

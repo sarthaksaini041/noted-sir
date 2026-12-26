@@ -232,7 +232,7 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
         await new Promise((resolve) => requestAnimationFrame(resolve));
         await wait(600);
       }
-      onScene({ ...reveal, act: "present" });
+      onScene(reveal);
       setPhase("done");
     } catch (e) {
       if (id !== run.current) return;

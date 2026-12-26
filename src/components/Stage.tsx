@@ -31,7 +31,7 @@ function arrange(root: HTMLElement, hole: Element, split: boolean, served: boole
     ? [wide ? box(.06, .13, .44, .68) : box(.075, .046, .85, .29)]
     : wide
       ? [box(.04, .135, .215, .61), box(.735, .135, .225, .61)]
-      : [box(.045, .043, .40, .30), box(.555, .043, .4, .30)];
+      : [box(.06, .063, .38, .28), box(.56, .063, .38, .28)];
   // FRAME in creature.ts gives the claws an extra tenth of the character's height below the counter.
   const above = Math.min(h * (wide ? 1 : .63), w * (wide ? .38 : .87));
   const height = above * 1.1;
@@ -72,6 +72,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   let creature: Creature | null = null;
   let acting: Act | undefined;
+  let posed: Act | undefined;
   let intensity = -1;
   let frame = 0, before = 0, time = 0;
   let stopped = false, awake = false;
@@ -83,7 +84,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   let hole: Element;
   let pending = 0;
   let age = 0, hold = 0;
-  let transfer: { from: number; age: number } | undefined;
+  let transfer: { from: number; started: number; center: number; counter: number; height: number } | undefined;
   let turn = 0, edge = intro ? 1.23 : .5, swing = 0, speed = 0, volume = 0;
   let center = 0, counter = 0, height = 0;
   let quality = Math.min(devicePixelRatio, 1.75);
@@ -120,6 +121,22 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     redraw = true;
   };
 
+  // Cue the actor on entry, even when two scene changes land between paints.
+  // Repeat sustained actions only to update their heat, never to restart a gesture.
+  function direct(now: number) {
+    const hand = transfer ? (now - transfer.started) / 1000 : Infinity;
+    const cue = hand < .6 && target.act !== "smug" ? "swallow" : target.act ?? "idle";
+    const changed = cue !== acting;
+    const sustained = cue === "rage" || cue === "chew" || cue === "onCall";
+    if (creature && (changed || (sustained && target.heat !== intensity))) {
+      creature.act(cue, { heat: target.heat });
+      intensity = target.heat;
+      acting = cue;
+      if (changed) actor.dataset.act = cue;
+    }
+    return hand;
+  }
+
   function update(next: Shot, force = false) {
     const found = document.querySelector("[data-stage-hole]");
     if (!found || stopped) return;
@@ -133,8 +150,9 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     }
     if (next.flip || next.served || next.sent === undefined || (previous && next.text !== previous.text)) skip();
     if (still.matches || next.flip || previous?.call || next.flip !== previous?.flip || !next.served) transfer = undefined;
-    else if (!previous.served && shown) transfer = { from: edge, age: 0 };
+    else if (!previous.served && shown) transfer = { from: edge, started: performance.now(), center, counter, height };
     if (document.hidden) return;
+    direct(performance.now());
     request();
     const place = arrange(root, hole, next.sent !== undefined, next.served);
     const resized = !seat || seat.width !== place.width || seat.height !== place.height ||
@@ -190,8 +208,8 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     const yaw = step(turn, .18, 1);
     const pivot = step(turn, 0, .82);
     const flip = yaw >= .5;
-    const hand = transfer?.age ?? Infinity;
-    if (transfer) transfer.age += dt;
+    // Time the gulp from the arrival of the answer, independently of the previous frame.
+    const hand = direct(performance.now());
     const taking = hand < .32;
     if (ready && target.flip === flip && !taking) {
       // Keep the baseline steady while the user types or backspaces.
@@ -235,32 +253,25 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       }
     }
     const follow = ease(10);
-    center = mix(center, seat.center, follow);
-    counter = mix(counter, seat.counter, follow);
-    height = mix(height, seat.height, follow);
+    const cross = transfer ? step(hand, 0, .44) : follow;
+    center = mix(transfer?.center ?? center, seat.center, cross);
+    counter = mix(transfer?.counter ?? counter, seat.counter, cross);
+    height = mix(transfer?.height ?? height, seat.height, cross);
     eyes.x = mix(eyes.x, reduced ? 0 : eyes.toX, follow);
     eyes.y = mix(eyes.y, reduced ? 0 : eyes.toY, follow);
     volume = mix(volume, reduced ? 0 : clamp(level.current), ease(18));
     const look: [number, number] = [eyes.x, eyes.y];
     const voice = reduced ? .55 : babble(beat);
-    // The paper and the words come out together, after the gulp has crossed the neck.
-    const cue = hand < .6 && target.act !== "smug" ? "swallow" : target.act ?? "idle";
-    const changed = cue !== acting;
-    if (creature && (changed || heat !== intensity)) {
-      creature.act(cue, { heat });
-      acting = cue;
-      intensity = heat;
-      actor.dataset.act = cue;
-    }
     // On software renderers, give the lettering its own frames between costly poses.
     const animate = quality > .65 || !lag || reduced || redraw || !awake || mirrored !== (pivot >= .5) || !!transfer;
     mirrored = pivot >= .5;
     if (redraw) creature?.resize(Math.round(seat.width * quality), Math.round(seat.height * quality));
-    const drawn = (animate || changed || ++poseFrame % 3 === 0) && creature?.draw({
+    const drawn = (animate || posed !== acting || ++poseFrame % 3 === 0) && creature?.draw({
       mood: Math.max(-1.1, Math.min(1.1, swing)),
       yell: target.call ? volume : Math.min(1, Math.max(volume * 1.15, voice * .82, chew)),
       talk: target.call ? 0 : Math.max(voice, chew), time: beat, look, flip: mirrored,
     });
+    if (drawn) posed = acting;
     redraw = false;
     if (drawn && !awake) {
       awake = true;
@@ -298,7 +309,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
         pull = taking || !shown.served ? bite : 1 - spit;
         dent = .47 * impact(hand - .88);
       } else if (!reduced && shown.sent === undefined && !turn && hot) {
-        drop = .53 * (1 - clamp(age / .14) ** 3);
+        drop = (seat.screenW < 700 ? .09 : .28) * (1 - clamp(age / .14) ** 3);
         dent = .65 * impact(age - .14);
       }
       if (shown.flip !== flip) pull = 1;
