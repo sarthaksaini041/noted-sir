@@ -108,7 +108,6 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     const detail = Math.min(1.4, Math.max(seat.screenW < 700 ? 1 : .85, quality));
     renderer.resize(Math.round(seat.screenW * detail), Math.round(seat.screenH * detail));
     redraw = true;
-    creature?.resize(Math.round(seat.width * quality), Math.round(seat.height * quality));
   };
 
   function update(next: Shot, force = false) {
@@ -236,6 +235,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     // On software renderers, give the lettering its own frames between costly poses.
     const animate = quality > .65 || !lag || reduced || redraw || !awake || mirrored !== (pivot >= .5) || !!transfer;
     mirrored = pivot >= .5;
+    if (redraw) creature?.resize(Math.round(seat.width * quality), Math.round(seat.height * quality));
     const drawn = (animate || ++poseFrame % 3 === 0) && creature?.draw({
       mood: Math.max(-1.1, Math.min(1.1, swing)),
       yell: Math.min(1, Math.max(volume * 1.15, voice * .82, chew)),

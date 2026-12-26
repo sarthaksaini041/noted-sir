@@ -67,6 +67,8 @@ export class Renderer {
   private worker: Worker;
   private generation = 0;
   private pending = Promise.resolve();
+  private width = 0;
+  private height = 0;
 
   constructor(private canvas: HTMLCanvasElement, keep = false) {
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, preserveDrawingBuffer: keep, depth: false });
@@ -99,13 +101,14 @@ export class Renderer {
   }
 
   resize(width: number, height: number) {
-    if (this.canvas.width !== width || this.canvas.height !== height) Object.assign(this.canvas, { width, height });
+    this.width = width;
+    this.height = height;
   }
 
   /** Wait for the requested scripts, then only rasterize the latest edit when the worker is free. */
   async sculpt(parts: Omit<Part, "family">[], detail: number): Promise<Sculpture> {
     const id = ++this.generation;
-    const { width: w, height: h } = this.canvas;
+    const { width: w, height: h } = this;
     const scale = detail / Math.max(w, h);
     const style = getComputedStyle(document.body);
     const set = await Promise.all(parts.map((p) => withFonts(p, style)));
@@ -137,10 +140,13 @@ export class Renderer {
   }
 
   draw({ edge, angry, calm, flip, level, time, gone, turn = Number(flip), counter = 1, view = [0, 0], kick = 0, words }: Look) {
-    const { gl, at } = this;
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    const { gl, at, canvas, width, height } = this;
+    // Resizing an opaque WebGL buffer clears it to black. Repaint in the same frame,
+    // even when a mobile browser changes its toolbar height during the handoff.
+    if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+    gl.viewport(0, 0, width, height);
     gl.uniform3f(at.room, edge, angry, calm);
-    gl.uniform3f(at.view, view[0], view[1], this.canvas.width / this.canvas.height);
+    gl.uniform3f(at.view, view[0], view[1], width / height);
     const yaw = Math.PI * turn;
     const pan = Math.sin(yaw);
     gl.uniform2f(at.turn, Math.cos(yaw), pan);
