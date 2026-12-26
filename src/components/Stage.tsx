@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { preload } from "react-dom";
-import type { Act, Creature } from "@/lib/stage/creature";
+import { Actor } from "@/lib/stage/actor";
+import type { Act } from "@/lib/stage/creature";
 import { forStage, type Box } from "@/lib/stage/raster";
 import { Renderer, roomAt, type Motion, type Sculpture } from "@/lib/stage/renderer";
 
@@ -71,7 +71,6 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   root.append(canvas, lip);
   cast.append(actor);
   const still = matchMedia("(prefers-reduced-motion: reduce)");
-  let creature: Creature | null = null;
   let acting: Act | undefined;
   let posed: Act | undefined;
   let intensity = -1;
@@ -100,8 +99,9 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   const request = () => {
     if (!frame && !stopped && !document.hidden) frame = requestAnimationFrame(tick);
   };
+  const creature = new Actor(body, request);
   actor.onclick = () => {
-    creature?.poke();
+    creature.poke();
     request();
   };
   const skip = () => {
@@ -132,7 +132,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     const cue = hand < .6 && target.act !== "smug" ? "swallow" : target.act ?? "idle";
     const changed = cue !== acting;
     const sustained = cue === "rage" || cue === "chew" || cue === "onCall";
-    if (creature && (changed || (sustained && target.heat !== intensity))) {
+    if (changed || (sustained && target.heat !== intensity)) {
       creature.act(cue, { heat: target.heat });
       intensity = target.heat;
       acting = cue;
@@ -284,11 +284,11 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     // On software renderers, give the lettering its own frames between costly poses.
     const animate = quality > floor || !lag || reduced || redraw || !awake || mirrored !== (pivot >= .5) || !!transfer;
     mirrored = pivot >= .5;
-    if (redraw) creature?.resize(Math.round(seat.width * quality), Math.round(seat.height * quality));
-    const drawn = (animate || posed !== acting || ++poseFrame % 3 === 0) && creature?.draw({
+    if (redraw) creature.resize(Math.round(seat.width * quality), Math.round(seat.height * quality));
+    const drawn = (animate || posed !== acting || ++poseFrame % 3 === 0) && creature.draw({
       mood: Math.max(-1.1, Math.min(1.1, swing)),
       yell: target.call ? volume : Math.min(1, Math.max(volume * 1.15, voice * .82, chew)),
-      talk: target.call ? 0 : Math.max(voice, chew), time: beat, look, flip: mirrored,
+      talk: target.call ? 0 : Math.max(voice, chew), time: beat, look, flip: mirrored, still: reduced,
     });
     if (drawn) posed = acting;
     redraw = false;
@@ -346,7 +346,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     const style = document.documentElement.style;
     if (style.getPropertyValue("--room") !== room) style.setProperty("--room", room);
 
-    if (!reduced || (!awake && creature)) request();
+    if (!reduced) request();
   }
 
   const observer = new ResizeObserver(() => {
@@ -363,14 +363,6 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   for (const event of skipEvents) addEventListener(event, skip, { capture: true, passive: true });
   addEventListener("pointermove", watch, { passive: true });
   canvas.addEventListener("webglcontextlost", fail);
-  // Let the controls hydrate before the model competes for bandwidth.
-  preload("/mascot.glb", { as: "fetch", crossOrigin: "anonymous" });
-  import("@/lib/stage/creature").then(({ Creature }) => {
-    if (stopped) return;
-    creature = new Creature(body);
-    if (seat) fit();
-    request();
-  }).catch((error) => console.warn("The mascot is off:", error));
   return {
     update,
     dispose() {
@@ -383,7 +375,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       removeEventListener("pointermove", watch);
       canvas.removeEventListener("webglcontextlost", fail);
       renderer.dispose();
-      creature?.dispose();
+      creature.dispose();
       canvas.remove();
       lip.remove();
       actor.remove();

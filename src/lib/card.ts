@@ -1,3 +1,4 @@
+import { photograph } from "./stage/actor";
 import { letteringFont } from "./stage/fonts";
 import type { Pose } from "./stage/creature";
 
@@ -73,7 +74,6 @@ async function poster(halves: [Half, Half], flip: boolean) {
   const ctx = canvas.getContext("2d")!;
   const ui = getComputedStyle(document.body).fontFamily;
   const families = await Promise.all(halves.map(({ text, hot }) => letteringFont(text, hot)));
-  const { photograph } = await import("./stage/creature");
   // If WebGL or the model is unavailable, give the words the whole room
   // and use the site's two-headed icon beside the address.
   const live = document.querySelector(".creature[data-awake]");
@@ -101,7 +101,7 @@ async function poster(halves: [Half, Half], flip: boolean) {
   }
   for (const [i, { hot, label, text, fight }] of halves.entries()) {
     const pose: Pose = { mood: hot ? 1 : -1, yell: hot ? 1 : 0.15, talk: 0.5, time: 3.2, look: [-0.6, 0.15], flip };
-    if (live) photograph(pose, ctx, { x: 616, y: (i + 1) * HEIGHT - 411, width: 464, height: 452 });
+    if (live) await photograph(pose, ctx, { x: 616, y: (i + 1) * HEIGHT - 411, width: 464, height: 452 });
     ctx.save();
     ctx.translate(0, i * HEIGHT);
     ctx.fillStyle = hot ? INK : "#fff";

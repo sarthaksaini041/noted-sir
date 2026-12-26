@@ -1,3 +1,4 @@
+import type { Draw } from "./actor";
 import {
   AmbientLight, BackSide, BoxGeometry, Color, DirectionalLight, Group, type Material, Mesh, MeshBasicMaterial, type MeshPhysicalMaterial, type Object3D,
   PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, Vector3, WebGLRenderer,
@@ -6,7 +7,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 /** `mood` runs from 1, the beast in charge, to -1, the balloon in charge. At 0 both heads talk. */
-export type Pose = { mood: number; yell: number; talk: number; time: number; look: [number, number]; flip: boolean };
+export type Pose = { mood: number; yell: number; talk: number; time: number; still?: boolean; look: [number, number]; flip: boolean };
 
 /** What the camera sees, in model units: the counter's edge, the height above it, and what hangs below it. */
 const FRAME = { edge: -1.57, above: 3.55, below: 0.355, width: 4.05, distance: 9.4 };
@@ -386,14 +387,6 @@ function bendable(mesh: Mesh): Bend {
   return bend;
 }
 
-/** The mascot on the page, which also poses for the picture people share. */
-let onStage: Creature | null = null;
-
-/** Draws one pose into a picture. Does nothing if the mascot could not load. */
-export function photograph(pose: Pose, ctx: CanvasRenderingContext2D, at: { x: number; y: number; width: number; height: number }) {
-  onStage?.photograph(pose, ctx, at);
-}
-
 /** Brings the Blender mascot to life on its own see-through canvas. Throws if the browser has no WebGL 2. */
 export class Creature {
   private renderer: WebGLRenderer;
@@ -405,8 +398,7 @@ export class Creature {
   private last?: Pose;
   private gone = false;
 
-  constructor(private canvas: HTMLCanvasElement) {
-    onStage = this;
+  constructor(private canvas: HTMLCanvasElement | OffscreenCanvas) {
     this.renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
     this.camera.position.set(0, 0.1, FRAME.distance);
     const pmrem = new PMREMGenerator(this.renderer);
@@ -426,11 +418,10 @@ export class Creature {
     counter.position.set(0, -1.43 - 2, 0.8);
     counter.renderOrder = -1;
     this.scene.add(counter);
-    this.load().catch((error) => console.warn("The mascot did not load:", error));
   }
 
-  private async load() {
-    const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync("/mascot.glb");
+  async load(model: ArrayBuffer) {
+    const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(model, "");
     if (this.gone) return;
     scene.traverse((o) => {
       this.parts.set(o.name, o);
@@ -481,7 +472,7 @@ export class Creature {
   }
 
   /** All in one go, so the page never shows the pose: it is redrawn before the next frame reaches the screen. */
-  photograph(pose: Pose, ctx: CanvasRenderingContext2D, at: { x: number; y: number; width: number; height: number }) {
+  photograph(pose: Pose, ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, at: { x: number; y: number; width: number; height: number }) {
     if (!this.necks) return;
     const shown = this.last;
     const portrait = new Acting();
@@ -522,28 +513,19 @@ export class Creature {
 
   private eyelids = { L: { value: 0 }, R: { value: 0 } };
   private actor = new Acting();
-  private reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
-  /** Cue once on entry. Repeating a sustained cue updates heat without restarting it. */
-  act(name: Act, { heat }: { heat?: number } = {}) {
-    this.actor.act(name, heat);
-  }
-
-  /** A tap interrupts briefly, then resumes the underlying action. */
-  poke() {
-    this.act("startled");
-  }
-
-  /** Returns false while the model is still loading. */
-  draw(pose: Pose) {
+  draw({ pose, cue, poke, size }: Draw) {
     if (!this.necks) return false;
+    if (size) this.resize(size.width, size.height);
+    if (cue) this.actor.act(cue.name, cue.heat);
+    if (poke) this.actor.act("startled");
     this.last = pose;
-    this.actor.advance(pose, this.reduced.matches);
+    this.actor.advance(pose, !!pose.still);
     this.render(pose, this.actor);
     return true;
   }
 
-  private render({ mood, flip }: Pose, actor: Acting) {
+  private render({ mood, flip, still }: Pose, actor: Acting) {
     const { beast, calm } = actor;
     const b = beast.pose, c = calm.pose;
     // Stage owns the base composition. A speaker can lean into the foreground even in the opposite room.
@@ -601,7 +583,7 @@ export class Creature {
     }
     for (let i = 0; i < 3; i++) {
       const drop = this.parts.get(`calm_drop${i}`)!;
-      const fall = ((this.reduced.matches ? .5 : actor.clock) * .7 + i * .37) % 1;
+      const fall = ((still ? .5 : actor.clock) * .7 + i * .37) % 1;
       drop.visible = worry > .5;
       drop.scale.setScalar(clamp(worry * 2 - 1) * Math.min(1, fall * 4) * (1 - fall ** 6));
       drop.children[0].position.y = (this.dropAt[i] ??= drop.children[0].position.y) - .16 * fall * fall;
@@ -614,7 +596,6 @@ export class Creature {
 
   dispose() {
     this.gone = true;
-    if (onStage === this) onStage = null;
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }
