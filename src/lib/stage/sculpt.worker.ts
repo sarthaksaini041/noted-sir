@@ -1,10 +1,5 @@
 import type { Raster } from "./raster";
 
-/*
- * Turns lettering into a texture the shader can sculpt. Red: distance to the balloon outline. Green: distance to the
- * thorny outline. Blue: height of the inflated balloon. Blending red into green is what makes thorns grow out of a word.
- */
-
 function random(seed: number) {
   let s = seed;
   return () => {
@@ -88,7 +83,7 @@ function distance(W: number, H: number, isSeed: (i: number) => boolean) {
   return f;
 }
 
-function signedDistance(a: Float32Array, W: number, H: number) {
+function signedDistance(a: Float32Array, W: number, H: number, passes: number) {
   const inside = distance(W, H, (i) => a[i] < 0.5);
   const outside = distance(W, H, (i) => a[i] >= 0.5);
   const d = new Float32Array(W * H);
@@ -96,7 +91,7 @@ function signedDistance(a: Float32Array, W: number, H: number) {
     const far = a[i] >= 0.5 ? 0.5 - Math.sqrt(inside[i]) : Math.sqrt(outside[i]) - 0.5;
     d[i] = Math.abs(far) <= 0.6 ? 0.5 - a[i] : far;
   }
-  return soften(d, W, H, 2);
+  return soften(d, W, H, passes);
 }
 
 /** Air pressure: solves a membrane pinned at the outline, on a half-size grid. */
@@ -119,7 +114,7 @@ function inflate(a: Float32Array, W: number, H: number) {
 type Point = { x: number; y: number; nx: number; ny: number; corner: number; k: number };
 
 /** Grows curved, barbed blades out of the letters, longest at the outer edges, the way metal bands draw their logos. */
-function addThorns(a: Float32Array, W: number, H: number, s: number, text: string) {
+function addThorns(a: Float32Array, W: number, H: number, s: number, text: string, indic: boolean) {
   const canvas = new OffscreenCanvas(W, H);
   const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
   ctx.fillStyle = "#fff";
@@ -173,7 +168,7 @@ function addThorns(a: Float32Array, W: number, H: number, s: number, text: strin
   const used: Point[] = [];
   for (const p of points) {
     if (used.length > 130) break;
-    const gap = s * (0.085 + 0.05 * p.k);
+    const gap = s * (indic ? 0.28 : 0.18 + 0.08 * p.k);
     if (used.some((u) => Math.abs(u.x - p.x) < gap && Math.abs(u.y - p.y) < gap)) continue;
     const outer = Math.min(1, Math.abs(p.x - cx) / ((right - left) / 2 + 1));
     const lean = p.nx + Math.sign(p.x - cx) * 0.35 * outer * outer;
@@ -186,23 +181,25 @@ function addThorns(a: Float32Array, W: number, H: number, s: number, text: strin
       if (x < 4 || y < 4 || x >= W - 4 || y >= H - 4 || a[y * W + x] >= 0.3) break;
       free = r;
     }
-    if (free < s * 0.05) continue;
+    // Never extend a matra into a counter or bridge the gap between two lines.
+    if (free < s * 0.24) continue;
+    if (indic && !(ax < -0.7 && p.x < left + s * 0.1) && !(ax > 0.7 && p.x > right - s * 0.1)) continue;
     used.push(p);
     const edge = (ay < 0 ? p.y < top + s * 0.45 : p.y > bottom - s * 0.45) ? 1.55 : 0.6;
     const wanted =
       s * (0.1 + 0.36 * rand() ** 1.8 + 0.12 * p.corner) * (0.55 + 0.75 * Math.abs(ay)) * edge * (outer > 0.94 ? 1.5 : 1);
-    const length = Math.min(wanted, free * 0.86);
+    const length = Math.min(wanted, free * 0.7, s * (indic ? 0.16 : 0.32));
     const bend = (rand() - 0.5) * 0.55 + Math.sign(p.x - cx) * Math.sign(-ay) * 0.12;
-    blade(p.x, p.y, ax, ay, length, Math.min(s * 0.052, length * 0.26), bend, 1);
+    blade(p.x, p.y, ax, ay, length, Math.min(s * 0.042, length * 0.24), bend, 1);
   }
-  for (const side of [-1, 1])
+  if (!indic) for (const side of [-1, 1])
     for (const v of [-1, 1]) {
       const x = side < 0 ? left + s * 0.1 : right - s * 0.1;
       const root = points
         .filter((p) => Math.sign(p.x - cx) === side && Math.abs(p.x - x) < s * 0.35 && p.ny * v > 0.3)
         .sort((p, q) => v * (q.y - p.y))[0];
       if (!root) continue;
-      const room = Math.min(s * 1.15, v < 0 ? root.y - 6 : H - root.y - 6, (side < 0 ? root.x : W - root.x) * 1.6);
+      const room = Math.min(s * 0.4, v < 0 ? root.y - 6 : H - root.y - 6, (side < 0 ? root.x : W - root.x) * 1.6);
       if (room > s * 0.1) blade(root.x, root.y, side * 0.543, v * 0.84, room, s * 0.07, side * v * -0.42, 2);
     }
 
@@ -212,30 +209,44 @@ function addThorns(a: Float32Array, W: number, H: number, s: number, text: strin
   return out;
 }
 
-function sculpt({ plain, bulky, width: W, height: H, size }: Raster, text: string) {
-  const round = blur(bulky, W, H, size * 0.012);
-  for (let i = 0; i < round.length; i++) round[i] = Math.min(1, Math.max(0, (round[i] - 0.5) * size * 0.055 + 0.5));
-  const balloon = signedDistance(round, W, H);
-  const thorny = signedDistance(addThorns(plain, W, H, size, text), W, H);
-  const { height, w, h } = inflate(round, W, H);
-  const texture = new Float32Array(W * H * 4);
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      const gx = Math.min(w - 1.001, x / 2);
-      const gy = Math.min(h - 1.001, y / 2);
-      const [x0, y0] = [gx | 0, gy | 0];
-      const [tx, ty] = [gx - x0, gy - y0];
-      const j = y0 * w + x0;
-      texture[i * 4] = balloon[i];
-      texture[i * 4 + 1] = thorny[i];
-      texture[i * 4 + 2] =
-        (height[j] * (1 - tx) + height[j + 1] * tx) * (1 - ty) + (height[j + w] * (1 - tx) + height[j + w + 1] * tx) * ty;
-    }
+/** Bake distances (ink and tips) and the two slopes of the surface into one filterable RGBA8 tile.
+ * The light can still move with the pointer, without resampling four neighbours per pixel per frame. */
+function sculpt({ mask, width: W, height: H, size, indic }: Raster, text: string, angry: boolean) {
+  const passes = size < 46 || indic ? 1 : 2;
+  const base = signedDistance(mask, W, H, passes);
+  const outline = angry && size > 28 && typeof OffscreenCanvas !== "undefined"
+    ? signedDistance(addThorns(mask, W, H, size, text, indic), W, H, passes)
+    : base;
+  const surface = new Float32Array(W * H);
+  if (angry) {
+    for (let i = 0; i < surface.length; i++)
+      surface[i] = size * 0.056 * (1 - Math.exp(Math.min(0, outline[i]) / (0.038 * size)));
+  } else {
+    const { height, w, h } = inflate(mask, W, H);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const gx = Math.min(w - 1.001, x / 2);
+        const gy = Math.min(h - 1.001, y / 2);
+        const [x0, y0] = [gx | 0, gy | 0];
+        const [tx, ty] = [gx - x0, gy - y0];
+        const j = y0 * w + x0;
+        surface[y * W + x] =
+          (height[j] * (1 - tx) + height[j + 1] * tx) * (1 - ty) + (height[j + w] * (1 - tx) + height[j + w + 1] * tx) * ty;
+      }
+  }
+
+  const texture = new Uint8ClampedArray(W * H * 4);
+  for (let i = 0; i < surface.length; i++) {
+    texture[i * 4] = 127.5 - base[i] * 640 / size;
+    texture[i * 4 + 1] = 127.5 - outline[i] * 640 / size;
+    texture[i * 4 + 2] = 127.5 + (surface[i - 1] - surface[i + 1]) * 48;
+    texture[i * 4 + 3] = 127.5 + (surface[i + W] - surface[i - W]) * 48;
+  }
   return texture;
 }
 
-self.onmessage = ({ data }: MessageEvent<{ id: number; raster: Raster; text: string }>) => {
-  const texture = sculpt(data.raster, data.text);
-  self.postMessage({ id: data.id, texture }, { transfer: [texture.buffer] });
+type Job = { raster: Raster; text: string; angry: boolean };
+self.onmessage = ({ data }: MessageEvent<Job[]>) => {
+  const tiles = data.map(({ raster, text, angry }) => sculpt(raster, text, angry));
+  self.postMessage(tiles, { transfer: tiles.map((t) => t.buffer) });
 };
