@@ -40,7 +40,7 @@ Paste a message or upload a screenshot, PDF or voice note. Decode suggests what 
 
 ## Sarvam integration
 
-The [server client](src/lib/sarvam/client.ts) authenticates requests to Sarvam. The [prompts](src/lib/prompts.ts) specify how to preserve the writer’s language, script and intent. A dash means the request does not specify a model ID.
+The [server client](src/lib/sarvam/client.ts) authenticates requests to Sarvam. The [prompts](src/lib/prompts.ts) specify how to preserve the writer’s language, script and intent. A dash marks endpoints that take no model ID.
 
 | Product | Role | API endpoint | Model ID | Source |
 | --- | --- | --- | --- | --- |
@@ -81,7 +81,7 @@ For [Decode](src/app/api/decode/route.ts), Saaras transcribes voice notes and Do
 
 - **Application** — Next.js 16 App Router, React 19 and TypeScript
 - **Graphics** — Three.js, WebGL 2 and a Web Worker
-- **Deployment** — Vercel with Web Analytics and Speed Insights
+- **Deployment** — Vercel
 
 ## Supported languages
 
@@ -89,46 +89,28 @@ The [language selector](src/lib/languages.ts) supports English, Hindi, Bengali, 
 
 ## Local setup
 
-Use Node.js 20.9 or later and npm. From the repository root, install dependencies with `npm ci`. For live requests, create `.env.local` in the root and set `SARVAM_API_KEY` to your Sarvam key.
+Requires Node.js 20.9 or later and a Sarvam API key. Copy `.env.example` to `.env.local`, add the key, then run:
 
 ```bash
+npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000`. Microphone access requires localhost or HTTPS.
+Open `http://localhost:3000`.
 
-### Environment variables
-
-| Name | Purpose |
-| --- | --- |
-| `SARVAM_API_KEY` | Authenticates server requests to Sarvam. |
-| `SARVAM_AGENT_ORG_ID` | Identifies the Sarvam organisation for practice calls. |
-| `SARVAM_AGENT_WORKSPACE_ID` | Identifies the workspace that contains the agent. |
-| `SARVAM_AGENT_APP_ID` | Selects the practice agent. |
-| `SARVAM_AGENT_API_KEY` | Authenticates Voice Agents requests. Defaults to `SARVAM_API_KEY`. |
-| `SARVAM_BASE_URL` | Optionally directs requests to a different API host, such as the local test server. |
-| `VERCEL` | Enables Web Analytics and Speed Insights on Vercel. |
-| `VERCEL_PROJECT_PRODUCTION_URL` | Supplies the production hostname for link previews. |
-
-Practice calls require all three agent IDs and a valid key. Follow the [Voice Agents setup guide](docs/voice-agent-setup.md) to configure the agent and review call retention.
-
-## Tests without API charges
-
-After `npm ci`, run the following from the repository root. No Sarvam key is required.
+To run the test suite against a local mock of the Sarvam API:
 
 ```bash
 npm run build
 npm test
 ```
 
-The [test runner](scripts/test.mjs) starts the production build and a [local Sarvam server](scripts/fake-sarvam.mjs) with fixed responses. It tests how the routes handle valid requests, invalid input and requests from other sites. It does not evaluate model quality.
-
 ## Project structure
 
 - [src/app](src/app) — pages, styles and [API route handlers](src/app/api)
 - [src/components](src/components) — recording, drafting, playback and Decode interfaces
 - [src/lib](src/lib) — prompts, language handling, [Sarvam clients](src/lib/sarvam) and [graphics](src/lib/stage)
-- [scripts](scripts) — test runner and local Sarvam server
+- [scripts](scripts) — test runner and mock Sarvam API
 
 ## License
 
