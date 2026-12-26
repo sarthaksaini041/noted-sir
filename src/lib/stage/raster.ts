@@ -1,6 +1,7 @@
 /** Where the lettering goes, as fractions of the canvas. */
 export type Box = { x: number; y: number; w: number; h: number };
 export type Part = { text: string; box: Box; angry: boolean; family: string };
+export type Job = Part & { width: number; height: number; ink?: ReturnType<typeof rasterize> };
 export type Raster = { mask: Float32Array; width: number; height: number; size: number; indic: boolean };
 
 const INDIC = /[\u0900-\u0DFF]/;
@@ -15,7 +16,7 @@ export function forStage(text: string, max = 44) {
   return clean.slice(0, space > end / 2 ? space : end) + "…";
 }
 
-function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
+function wrap(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, text: string, maxWidth: number) {
   const lines: string[] = [];
   let line = "";
   for (const word of text.split(/\s+/)) {
@@ -31,8 +32,8 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
 
 /** Fit and centre the actual ink. Baloo's vowel signs can sit well outside Latin cap height. */
 export function rasterize({ family, box, angry, text }: Part, width: number, height: number) {
-  const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  const canvas = typeof document === "undefined" ? new OffscreenCanvas(1, 1) : document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
   const indic = INDIC.test(text);
   const w = width * box.w;
   const h = height * box.h;

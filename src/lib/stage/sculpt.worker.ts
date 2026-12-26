@@ -1,4 +1,5 @@
-import type { Raster } from "./raster";
+import type { FontSource } from "./fonts";
+import { rasterize, type Job, type Raster } from "./raster";
 
 function random(seed: number) {
   let s = seed;
@@ -45,51 +46,51 @@ function blur(f: Float32Array, W: number, H: number, sigma: number) {
   return f;
 }
 
-/** Squared distance to the nearest seed pixel (Felzenszwalb and Huttenlocher). */
-function distance(W: number, H: number, isSeed: (i: number) => boolean) {
-  const FAR = 1e9;
-  const n = Math.max(W, H);
-  const f = new Float32Array(W * H);
-  const v = new Int32Array(n);
-  const z = new Float32Array(n + 1);
-  const g = new Float32Array(n);
-  for (let i = 0; i < f.length; i++) f[i] = isSeed(i) ? 0 : FAR;
-  const pass = (from: number, step: number, length: number) => {
-    let k = 0;
-    for (let q = 0; q < length; q++) g[q] = f[from + q * step];
-    v[0] = 0;
-    z[0] = -FAR;
-    z[1] = FAR;
-    for (let q = 1; q < length; q++) {
-      let s: number;
-      do {
-        const r = v[k];
-        s = (g[q] + q * q - g[r] - r * r) / (2 * q - 2 * r);
-      } while (s <= z[k] && --k > -1);
-      k++;
-      v[k] = q;
-      z[k] = s;
-      z[k + 1] = FAR;
-    }
-    k = 0;
-    for (let q = 0; q < length; q++) {
-      while (z[k + 1] < q) k++;
-      const r = v[k];
-      f[from + q * step] = (q - r) * (q - r) + g[r];
-    }
-  };
-  for (let x = 0; x < W; x++) pass(x, W, H);
-  for (let y = 0; y < H; y++) pass(y * W, 1, W);
-  return f;
-}
-
+/** Exact Euclidean distance. The first axis has binary seeds, so two linear
+ * sweeps replace a parabola envelope. Rows then use Felzenszwalb and Huttenlocher. */
 function signedDistance(a: Float32Array, W: number, H: number, passes: number) {
-  const inside = distance(W, H, (i) => a[i] < 0.5);
-  const outside = distance(W, H, (i) => a[i] >= 0.5);
-  const d = new Float32Array(W * H);
-  for (let i = 0; i < d.length; i++) {
-    const far = a[i] >= 0.5 ? 0.5 - Math.sqrt(inside[i]) : Math.sqrt(outside[i]) - 0.5;
-    d[i] = Math.abs(far) <= 0.6 ? 0.5 - a[i] : far;
+  const d = new Float32Array(a.length);
+  const vertical = new Float32Array(a.length);
+  const sites = new Int32Array(W);
+  const breaks = new Float32Array(W + 1);
+  const far = W + H;
+  for (const ink of [false, true]) {
+    for (let i = 0; i < a.length; i++)
+      vertical[i] = (a[i] >= .5) === ink ? 0 : i < W ? far : vertical[i - W] + 1;
+    for (let i = a.length - W - 1; i >= 0; i--)
+      vertical[i] = Math.min(vertical[i], vertical[i + W] + 1);
+
+    for (let row = 0; row < a.length; row += W) {
+      let k = -1;
+      for (let x = 0; x < W; x++) {
+        const dy = vertical[row + x];
+        if (dy >= far) continue;
+        const cost = dy * dy + x * x;
+        vertical[row + x] = cost;
+        let start = -Infinity;
+        while (k >= 0) {
+          const prev = sites[k];
+          start = (cost - vertical[row + prev]) / (2 * (x - prev));
+          if (start > breaks[k]) break;
+          k--;
+        }
+        sites[++k] = x;
+        breaks[k] = start;
+      }
+      if (k < 0) {
+        d.fill(ink ? far : -far, row, row + W);
+        continue;
+      }
+      breaks[k + 1] = Infinity;
+      k = 0;
+      for (let x = 0; x < W; x++) {
+        if ((a[row + x] >= .5) === ink) continue;
+        while (breaks[k + 1] < x) k++;
+        const prev = sites[k];
+        const squared = x * (x - 2 * prev) + vertical[row + prev];
+        d[row + x] = squared === 1 ? .5 - a[row + x] : (ink ? 1 : -1) * (Math.sqrt(squared) - .5);
+      }
+    }
   }
   return soften(d, W, H, passes);
 }
@@ -246,12 +247,6 @@ function sculpt({ mask, width: W, height: H, size, indic }: Raster, text: string
   return texture;
 }
 
-type Job = { raster: Raster; text: string; angry: boolean };
-self.onmessage = ({ data }: MessageEvent<Job[]>) => {
-  const tiles = data.map(({ raster, text, angry }) => sculpt(raster, text, angry));
-  self.postMessage(tiles, { transfer: tiles.map((t) => t.buffer) });
-};
-
 /** A repeating sheet of turbulence. The shader samples it at different depths as the room moves. */
 function turbulence() {
   const pixels = new Uint8ClampedArray(256 * 256);
@@ -271,5 +266,27 @@ function turbulence() {
   return pixels;
 }
 
-const sheet = turbulence();
-self.postMessage(sheet, { transfer: [sheet.buffer] });
+// A worker has no access to the document's CSS, even for a cached font.
+self.onmessage = ({ data }: MessageEvent<FontSource[]>) => {
+  const fonts = (self as unknown as { fonts?: FontFaceSet }).fonts;
+  const supported = !!fonts && data.length > 0 && typeof OffscreenCanvas !== "undefined";
+  if (supported) {
+    for (const { family, source, weight, unicodeRange } of data) {
+      fonts.add(new FontFace(family, `url("${source}")`, { weight, unicodeRange }));
+    }
+  }
+  const sheet = turbulence();
+  self.postMessage({ sheet, fonts: supported }, { transfer: [sheet.buffer] });
+
+  self.onmessage = async ({ data: jobs }: MessageEvent<Job[]>) => {
+    if (supported) {
+      await Promise.all(jobs.map(({ text, family }) => fonts.load(`800 80px ${family}`, text).catch(() => {})));
+    }
+    const tiles = jobs.map((job) => {
+      const { bounds, raster } = job.ink ?? rasterize(job, job.width, job.height);
+      const { width, height, size } = raster;
+      return { bounds, width, height, size, angry: job.angry, texture: sculpt(raster, job.text, job.angry) };
+    });
+    self.postMessage(tiles, { transfer: tiles.map((t) => t.texture.buffer) });
+  };
+};

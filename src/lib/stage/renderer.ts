@@ -1,5 +1,5 @@
-import { letteringFont } from "./fonts";
-import { rasterize, type Box, type Part } from "./raster";
+import { letteringFont, stageFonts } from "./fonts";
+import { rasterize, type Box, type Part, type Job } from "./raster";
 import { FRAGMENT, VERTEX } from "./shader";
 
 const UNIFORMS = ["rect", "room", "view", "counter", "turn", "time", "level", "kick", "material", "em", "pinch"] as const;
@@ -31,7 +31,10 @@ export class Renderer {
   private tiles: WebGLTexture[];
   private shown: Sculpture = [];
   private worker: Worker;
+  private workerFonts = false;
   private generation = 0;
+  // Only the current three tone choices need to survive a drag back and forth.
+  private tones = new Map<string, Sculpture>();
   private pending = Promise.resolve();
   private width = 0;
   private height = 0;
@@ -66,11 +69,13 @@ export class Renderer {
     this.worker = new Worker(new URL("./sculpt.worker.ts", import.meta.url), { type: "module" });
     this.pending = new Promise((resolve, reject) => {
       this.worker.onerror = reject;
-      this.worker.onmessage = ({ data }) => {
+      this.worker.onmessage = ({ data: { sheet, fonts } }) => {
+        this.workerFonts = fonts;
         gl.bindTexture(gl.TEXTURE_2D, this.noise);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 256, 0, gl.RED, gl.UNSIGNED_BYTE, data);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 256, 0, gl.RED, gl.UNSIGNED_BYTE, sheet);
         resolve();
       };
+      this.worker.postMessage(stageFonts());
     });
   }
 
@@ -79,28 +84,33 @@ export class Renderer {
     this.height = height;
   }
 
-  /** Wait for the requested scripts, then only rasterize the latest edit when the worker is free. */
-  async sculpt(parts: Omit<Part, "family">[], detail: number): Promise<Sculpture> {
+  /** Coalesce edits while the worker is busy. Keep editable rants out of the cache. */
+  async sculpt(parts: Omit<Part, "family">[], detail: number, tone: boolean): Promise<Sculpture> {
     const id = ++this.generation;
-    const { width: w, height: h } = this;
-    const scale = detail / Math.max(w, h);
+    const scale = detail / Math.max(this.width, this.height);
+    const width = Math.round(this.width * scale), height = Math.round(this.height * scale);
+    if (!tone) this.tones.clear();
+    const key = tone ? JSON.stringify([parts, width, height]) : "";
+    const cached = this.tones.get(key);
+    if (cached) return cached;
     const set = await Promise.all(parts.map(async (p) => ({ ...p, family: await letteringFont(p.text, p.angry) })));
     await this.pending;
     if (id !== this.generation) return [];
-    const jobs = set.map((p) => ({ ...p, ...rasterize(p, Math.round(w * scale), Math.round(h * scale)) }));
-    const work = new Promise<Uint8ClampedArray[]>((resolve, reject) => {
+    const jobs: Job[] = set.map((p) => ({
+      ...p, width, height, ink: this.workerFonts ? undefined : rasterize(p, width, height),
+    }));
+    const work = new Promise<Sculpture>((resolve, reject) => {
       this.worker.onmessage = ({ data }) => resolve(data);
       this.worker.onerror = reject;
-      this.worker.postMessage(jobs, jobs.map((j) => j.raster.mask.buffer));
+      this.worker.postMessage(jobs, jobs.flatMap((j) => j.ink ? [j.ink.raster.mask.buffer] : []));
     });
     this.pending = work.then(() => {}, () => {});
-    const textures = await work;
-    return jobs.map(({ bounds, angry, raster: { width, height, size } }, i) =>
-      ({ bounds, angry, width, height, size, texture: textures[i] }));
-  }
-
-  empty() {
-    this.shown = [];
+    const result = await work;
+    if (tone && id === this.generation) {
+      if (this.tones.size >= 3) this.tones.delete(this.tones.keys().next().value!);
+      this.tones.set(key, result);
+    }
+    return result;
   }
 
   show(s: Sculpture) {

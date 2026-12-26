@@ -16,3 +16,26 @@ export async function letteringFont(text: string, angry: boolean) {
   await document.fonts.load(`800 80px ${stack}`, text).catch(() => {});
   return stack;
 }
+
+export type FontSource = { family: string; source: string; weight: string; unicodeRange: string };
+
+/** Worker canvases have their own FontFaceSet. Reuse Next's local URLs and
+ * unicode ranges so each phrase loads exactly the same subsets as the page. */
+export function stageFonts() {
+  const sources: FontSource[] = [];
+  for (const sheet of document.styleSheets) {
+    if (sheet.href && new URL(sheet.href).origin !== location.origin) continue;
+    for (const rule of sheet.cssRules) {
+      if (!(rule instanceof CSSFontFaceRule)) continue;
+      const style = rule.style;
+      const family = style.fontFamily.replace(/["']/g, "");
+      if (!/^(Anek|Baloo)/.test(family)) continue;
+      const url = style.getPropertyValue("src").match(/url\(["']?([^"')]+)/)?.[1];
+      if (url) sources.push({
+        family, source: new URL(url, sheet.href || document.baseURI).href,
+        weight: style.fontWeight, unicodeRange: style.getPropertyValue("unicode-range"),
+      });
+    }
+  }
+  return sources;
+}

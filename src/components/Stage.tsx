@@ -80,7 +80,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   let intro = !still.matches;
   let target: Shot;
   let shown: Shot | undefined;
-  let ready: Sculpture | undefined;
+  let ready: { tiles: Sculpture; shot: Shot } | undefined;
   let seat: Frame;
   let hole: Element;
   let pending = 0;
@@ -173,9 +173,17 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     if (next.sent !== undefined) parts.push({ text: next.sent, box: seat.words[1], angry: !angry });
     const id = ++pending;
     ready = undefined;
-    void renderer.sculpt(parts, seat.screenW < 700 ? 1536 : 1700).then((s) => {
-      if (stopped || id !== pending) return;
-      ready = s;
+    // Match live letter tiles to the actual drawing buffer. Avoid computing
+    // a supersampled version of a syllable that will be gone on the next key.
+    const live = !next.served && next.sent === undefined;
+    const detail = live ? Math.min(1700, Math.max(1200, seat.screenW)) : seat.screenW < 700 ? 1536 : 1700;
+    void renderer.sculpt(parts, detail, next.served && !next.flip).then((tiles) => {
+      if (stopped || !tiles.length) return;
+      // Show a completed prefix while a longer one is in progress. Otherwise
+      // a fast typist can outrun every tile until they stop typing.
+      if (id !== pending && !(live && !target.served && target.sent === undefined &&
+        target.flip === next.flip && target.call === next.call && target.text.startsWith(next.text))) return;
+      ready = { tiles, shot: next };
       request();
     }, () => { if (!stopped) fail(); });
   }
@@ -217,8 +225,8 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       const edit = shown && shown.sent === target.sent &&
         (target.text.startsWith(shown.text) || shown.text.startsWith(target.text));
       if (!edit) age = -dt;
-      shown = target;
-      renderer.show(ready);
+      shown = ready.shot;
+      renderer.show(ready.tiles);
       ready = undefined;
       root.dataset.words = "";
     }
