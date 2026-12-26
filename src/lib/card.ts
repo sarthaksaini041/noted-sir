@@ -1,43 +1,156 @@
 import type { Pose } from "./stage/creature";
-import { Renderer } from "./stage/renderer";
-import { forStage } from "./stage/raster";
 
 export const percent = (p: number) => `${Math.round(p * 100)}%`;
 
 type Side = { text: string; fight: number };
+type Half = { label: string; text: string; hot: boolean; fight?: number };
 
-/** Sculpts both messages into one picture to share. Runs in the browser, so nothing is uploaded. */
-export async function beforeAfter(before: Side, after: Side) {
-  const [W, H] = [1080, 675];
-  const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H * 2;
-  const ctx = canvas.getContext("2d")!;
-  const source = document.createElement("canvas");
-  source.width = W;
-  source.height = H;
-  const renderer = new Renderer(source, true);
-  const { photograph } = await import("./stage/creature");
-  try {
-    for (const [i, { text, fight }] of [before, after].entries()) {
-      renderer.show(await renderer.sculpt([{ text: forStage(text, 60), box: { x: 0.08, y: 0.17, w: 0.84, h: 0.3 }, angry: !i }], W));
-      // The picture shows the two ends clearly, the numbers below stay honest.
-      renderer.draw({ edge: i ? -1 : 2, angry: Math.max(fight, 0.9), calm: Math.min(fight, 0.12), flip: false, level: i ? 0 : 0.6, gone: 0, time: 1 });
-      ctx.drawImage(source, 0, i * H);
-      const pose: Pose = { mood: i ? -1 : 1, yell: i ? 0.2 : 0.95, talk: 0.5, time: 3.2, look: [0, 0], flip: false };
-      photograph(pose, ctx, { x: (W - 780) / 2, y: i * H + H - 400, width: 780, height: 440 });
-      ctx.fillStyle = "#fff";
-      ctx.font = `800 38px ${getComputedStyle(document.body).fontFamily}`;
-      ctx.fillText(i ? "What I sent" : "What I said", 48, i * H + 74);
-      const chance = `${percent(fight)} chance of a fight`;
-      ctx.fillText(chance, W - 48 - ctx.measureText(chance).width, i * H + 74);
+const WIDTH = 1080;
+const HEIGHT = 640;
+const INK = "#100609";
+
+/** Keep vowel signs, conjuncts and emoji with their base when even one word won't fit. */
+function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, limit: number) {
+  const lines: string[] = [];
+  const fits = (s: string) => ctx.measureText(s).width <= width;
+  let line = "";
+  for (const word of text.trim().split(/\s+/)) {
+    const next = line ? `${line} ${word}` : word;
+    if (fits(next)) {
+      line = next;
+      continue;
     }
-  } finally {
-    renderer.dispose();
+    if (line) lines.push(line);
+    if (lines.length >= limit) break;
+    line = word;
+    if (fits(word)) continue;
+    line = "";
+    for (const { segment } of new Intl.Segmenter().segment(word)) {
+      if (line && !fits(line + segment)) {
+        lines.push(line);
+        if (lines.length >= limit) break;
+        line = "";
+      }
+      line += segment;
+    }
+    if (lines.length >= limit) break;
   }
+  if (lines.length < limit) return { lines: [...lines, line], clipped: false };
+
+  // Only the smallest size uses this excerpt. Keep the last line within the same margin.
+  const last = Array.from(new Intl.Segmenter().segment(lines.pop()!), (part) => part.segment);
+  while (last.length && !fits(last.join("") + "…")) last.pop();
+  return { lines: [...lines, last.join("") + "…"], clipped: true };
+}
+
+function lettering(ctx: CanvasRenderingContext2D, text: string, family: string, hot: boolean, width: number) {
+  const indic = /[\u0900-\u0dff]/.test(text);
+  for (let size = 132; size >= 48; size -= 4) {
+    ctx.font = `800 ${size}px ${family}`;
+    const lead = size * (indic ? 1.32 : 1.05);
+    const count = Math.floor(440 / lead);
+    const { lines, clipped } = wrap(ctx, text, width, count);
+    if (clipped && size > 48) continue;
+    const metrics = ctx.measureText(lines.join(""));
+    const center = (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
+    lines.forEach((line, i) => {
+      const y = 343 + center + (i - (lines.length - 1) / 2) * lead;
+      ctx.fillStyle = hot ? "#ba1806" : "#0b43b8";
+      ctx.fillText(line, 52, y + size * 0.05, width);
+      ctx.fillStyle = hot ? INK : "#fff";
+      ctx.fillText(line, 52, y, width);
+    });
+    return;
+  }
+}
+
+/** The two heads lean across the same torn edge as the message on stage. */
+async function poster(halves: [Half, Half], flip: boolean) {
+  const canvas = document.createElement("canvas");
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT * 2 + 70;
+  const ctx = canvas.getContext("2d")!;
+  const styles = getComputedStyle(document.body);
+  const ui = styles.fontFamily;
+  const families = halves.map(({ hot }) => styles.getPropertyValue(hot ? "--angry" : "--calm"));
+  await Promise.all(halves.map(({ text }, i) => document.fonts.load(`800 80px ${families[i]}`, text).catch(() => {})));
+  const { photograph } = await import("./stage/creature");
+  // If WebGL or the model is unavailable, give the words the whole room
+  // and use the site's two-headed icon beside the address.
+  const live = document.querySelector(".creature[data-awake]");
+  const icon = new Image();
+  if (!live) {
+    icon.src = "/icon.png";
+    await icon.decode().catch(() => {});
+  }
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, WIDTH, canvas.height);
+  for (const i of [1, 0]) {
+    const { hot } = halves[i];
+    ctx.save();
+    ctx.translate(0, i * HEIGHT);
+    ctx.fillStyle = hot ? "#ff3a18" : "#195ff0";
+    ctx.beginPath();
+    ctx.moveTo(0, -40);
+    ctx.lineTo(WIDTH, -40);
+    for (let x = WIDTH; x >= 0; x -= 9) {
+      const tear = x < 640 ? (x / 640 - 1) * 40 + 6 * Math.sin(x * 42) + 4 * Math.sin(x * 11) : 0;
+      ctx.lineTo(x, HEIGHT + (i ? 0 : tear));
+    }
+    ctx.fill();
+    ctx.restore();
+  }
+  for (const [i, { hot, label, text, fight }] of halves.entries()) {
+    const pose: Pose = { mood: hot ? 1 : -1, yell: hot ? 1 : 0.15, talk: 0.5, time: 3.2, look: [-0.6, 0.15], flip };
+    if (live) photograph(pose, ctx, { x: 616, y: (i + 1) * HEIGHT - 411, width: 464, height: 452 });
+    ctx.save();
+    ctx.translate(0, i * HEIGHT);
+    ctx.fillStyle = hot ? INK : "#fff";
+    ctx.font = `800 46px ${ui}`;
+    ctx.fillText(label, 52, 83);
+    if (fight !== undefined) {
+      ctx.textAlign = "right";
+      ctx.font = `700 38px ${ui}`;
+      ctx.fillText(`${percent(fight)} chance of a fight`, WIDTH - 52, 83);
+      ctx.textAlign = "left";
+    }
+    lettering(ctx, text, families[i], hot, live ? 565 : WIDTH - 104);
+    ctx.restore();
+  }
+  ctx.fillStyle = INK;
+  ctx.font = `800 36px ${ui}`;
+  ctx.fillText("noted-sir.vercel.app", 52, canvas.height - 21);
+  if (icon.naturalWidth) ctx.drawImage(icon, WIDTH - 114, canvas.height - 66, 62, 62);
   const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
   if (!blob) throw new Error("The picture didn't work. Try again.");
   return new File([blob], "noted-sir.png", { type: "image/png" });
+}
+
+export function beforeAfter(before: Side, after: Side) {
+  return poster([
+    { ...before, label: "What I said", hot: true },
+    { ...after, label: "What I sent", hot: false },
+  ], false);
+}
+
+export function decodedPicture(message: string, headline: string) {
+  return poster([
+    { label: "They said", text: message, hot: false },
+    { label: "They meant", text: headline, hot: true },
+  ], true);
+}
+
+export async function sharePicture(file: File) {
+  const data = { files: [file] };
+  try {
+    if (navigator.share && navigator.canShare?.(data)) {
+      await navigator.share(data);
+      return;
+    }
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") return;
+  }
+  download(file);
 }
 
 export function download(file: File) {
