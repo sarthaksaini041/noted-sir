@@ -38,56 +38,75 @@ export async function toClips(blob: Blob, seconds: number, maxClips: number, rat
 export type Recording = { soFar: () => Blob; stop: () => Promise<Blob>; cancel: () => void };
 
 /** Records the mic and reports loudness from 0 to 1 on every frame. */
-export async function record(onLevel: (level: number) => void): Promise<Recording> {
+export async function record(
+  onLevel: (level: number) => void,
+  signal: AbortSignal = new AbortController().signal,
+): Promise<Recording> {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   });
-  const context = new AudioContext();
-  const analyser = context.createAnalyser();
-  analyser.fftSize = 512;
-  context.createMediaStreamSource(stream).connect(analyser);
-  const wave = new Float32Array(analyser.fftSize);
-  let level = 0;
+  let context: AudioContext | undefined;
   let frame = 0;
-  const tick = () => {
-    analyser.getFloatTimeDomainData(wave);
-    const loudness = Math.min(1, Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length) * 7);
-    level = Math.max(loudness, level * 0.86);
-    onLevel(level);
-    frame = requestAnimationFrame(tick);
-  };
-  tick();
-
-  const recorder = new MediaRecorder(stream);
-  const chunks: Blob[] = [];
-  recorder.ondataavailable = (e) => chunks.push(e.data);
-  recorder.start(500);
   const close = () => {
     cancelAnimationFrame(frame);
     stream.getTracks().forEach((t) => t.stop());
-    void context.close();
-    onLevel(0);
+    void context?.close();
+    if (!signal.aborted) onLevel(0);
   };
-  return {
-    soFar: () => new Blob(chunks, { type: recorder.mimeType }),
-    stop: () =>
-      new Promise((resolve) => {
-        recorder.onstop = () => {
-          close();
-          resolve(new Blob(chunks, { type: recorder.mimeType }));
-        };
-        recorder.stop();
-      }),
-    cancel: () => {
+
+  try {
+    // The permission prompt may outlive the component that opened it.
+    signal.throwIfAborted();
+    const recorder = new MediaRecorder(stream);
+    context = new AudioContext();
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 512;
+    context.createMediaStreamSource(stream).connect(analyser);
+    const wave = new Float32Array(analyser.fftSize);
+    let level = 0;
+    const tick = () => {
+      analyser.getFloatTimeDomainData(wave);
+      const rms = Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length);
+      level = Math.min(1, Math.max(rms * 7, level * 0.86));
+      onLevel(level);
+      frame = requestAnimationFrame(tick);
+    };
+
+    const chunks: Blob[] = [];
+    const soFar = () => new Blob(chunks, { type: recorder.mimeType });
+    recorder.ondataavailable = (e) => chunks.push(e.data);
+    recorder.start(500);
+    tick();
+    const cancel = () => {
+      signal.removeEventListener("abort", cancel);
       if (recorder.state !== "inactive") recorder.stop();
       close();
-    },
-  };
+    };
+    signal.addEventListener("abort", cancel, { once: true });
+    return {
+      soFar,
+      stop: () =>
+        new Promise((resolve, reject) => {
+          if (recorder.state === "inactive") {
+            cancel();
+            reject(new Error("The microphone disconnected. Try again."));
+            return;
+          }
+          recorder.onstop = () => resolve(soFar());
+          recorder.onerror = () => reject(new Error("The recording failed. Try again."));
+          cancel();
+        }),
+      cancel,
+    };
+  } catch (e) {
+    close();
+    throw e;
+  }
 }
 
 export const micProblem = (error: unknown) =>
   error instanceof DOMException && error.name === "NotAllowedError"
-    ? "Your browser is blocking the mic. Allow it in the address bar, or type your rant below."
+    ? "The mic is blocked. Allow it in your browser to record."
     : error instanceof DOMException && error.name === "NotFoundError"
-      ? "I can't find a mic. Type your rant below."
-      : "The mic didn't start. Try again, or type your rant below.";
+      ? "I can’t find a microphone."
+      : "The mic didn’t start. Check your microphone and try again.";

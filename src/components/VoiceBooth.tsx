@@ -9,12 +9,25 @@ const MAX = 14;
 export function VoiceBooth({ onVoice, onClose }: { onVoice: (clip: File) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const recording = useRef<Recording | null>(null);
+  const session = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState("");
   const [seconds, setSeconds] = useState<number | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    dialog.current?.showModal();
-    return () => recording.current?.cancel();
+    const modal = dialog.current!;
+    modal.showModal();
+    const hide = () => {
+      if (document.hidden) {
+        session.current?.abort();
+        modal.close();
+      }
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      session.current?.abort();
+      document.removeEventListener("visibilitychange", hide);
+    };
   }, []);
 
   useEffect(() => {
@@ -28,12 +41,22 @@ export function VoiceBooth({ onVoice, onClose }: { onVoice: (clip: File) => void
   });
 
   async function begin() {
+    if (session.current) return;
+    const controller = new AbortController();
+    session.current = controller;
     setError("");
+    setBusy("Allow mic access…");
     try {
-      recording.current = await record(() => {});
+      const current = await record(() => {}, controller.signal);
+      if (controller.signal.aborted) return;
+      recording.current = current;
+      setBusy("");
       setSeconds(0);
     } catch (e) {
-      setError(micProblem(e).replace(", or type your rant below", "").replace(" Type your rant below.", ""));
+      if (controller.signal.aborted) return;
+      session.current = null;
+      setBusy("");
+      setError(micProblem(e));
     }
   }
 
@@ -41,33 +64,60 @@ export function VoiceBooth({ onVoice, onClose }: { onVoice: (clip: File) => void
     const current = recording.current;
     recording.current = null;
     setSeconds(null);
-    if (!current) return;
+    const controller = session.current;
+    if (!current || !controller) return;
+    setBusy("Getting your voice…");
     try {
       const { clips } = await toClips(await current.stop(), MAX, 1, 24_000);
-      onVoice(clips[0]);
+      if (!controller.signal.aborted) onVoice(clips[0]);
     } catch {
+      if (controller.signal.aborted) return;
+      session.current = null;
+      setBusy("");
       setError("That recording didn't work. Try once more.");
     }
   }
 
   return (
-    <dialog ref={dialog} className="booth" onClose={onClose} aria-labelledby="booth-title">
+    <dialog
+      ref={dialog}
+      className="booth"
+      onClose={() => {
+        session.current?.abort();
+        onClose();
+      }}
+      aria-labelledby="booth-title"
+    >
       <h2 id="booth-title">Lend me your voice</h2>
       <p>Read this aloud, the way you talk on a good day:</p>
       <blockquote>
         This is my own voice, and I agree to let Noted, Sir use it to read my messages. Today I am calm. I am polite.
         And I am definitely not angry at anyone.
       </blockquote>
-      {error && <p className="problem" role="alert">{error}</p>}
+      {error && (
+        <p className="problem" role="alert">
+          {error}
+        </p>
+      )}
       <div className="row">
         {seconds === null ? (
-          <button className="button" onClick={begin}>Start reading</button>
+          <button className="button" onClick={begin} disabled={!!busy}>
+            {busy || "Start reading"}
+          </button>
         ) : (
           <button className="button" onClick={finish} disabled={seconds < MIN}>
             {seconds < MIN ? `Keep going, ${MIN - seconds} s more` : "Done"}
           </button>
         )}
-        <button className="text-button" onClick={() => dialog.current?.close()}>Cancel</button>
+        <button
+          className="text-button"
+          onClick={() => {
+            session.current?.abort();
+            dialog.current?.close();
+          }}
+        >
+          Cancel
+        </button>
       </div>
       <p className="small">
         Only record yourself. The clip stays in this tab, goes to Sarvam each time you press play, and is gone when you
