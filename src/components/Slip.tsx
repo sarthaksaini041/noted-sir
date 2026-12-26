@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
-import { beforeAfter, download, followUp, percent } from "@/lib/card";
+import { beforeAfter, followUp, percent, sharePicture } from "@/lib/card";
 import { LANGUAGES } from "@/lib/languages";
 import { formOf, problem, request } from "@/lib/request";
 import type { Filtered, Tone } from "@/lib/types";
@@ -262,10 +262,7 @@ export function Slip({ rant, result, recipient, recipientLabel, onShow, onPracti
   const picture = () =>
     run("picture", async (active) => {
       const file = await beforeAfter({ text: rant, fight: result.fight }, shown);
-      if (!active()) return;
-      if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] }))
-        await navigator.share({ files: [file] }).catch(() => {});
-      else download(file);
+      if (active()) await sharePicture(file);
     });
 
   return (
