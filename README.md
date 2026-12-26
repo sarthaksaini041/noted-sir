@@ -4,9 +4,9 @@ Noted, Sir turns a spoken or typed rant into three message drafts and helps read
 
 [Try Noted, Sir](https://noted-sir.vercel.app)
 
-![Noted, Sir home screen showing the Hinglish complaint “Boss pagal hai yaar!” alongside “Noted, sir.”](docs/cover.jpg)
+[![A spoken Hinglish rant becomes a message that can be sent, in three tones, with an estimated chance of a fight.](docs/demo.webp)](https://noted-sir.vercel.app/demo.mp4)
 
-*The opening screen pairs an unfiltered complaint with a brief acknowledgment.*
+*Recorded on the live site, with the wait shortened. [Watch with sound](https://noted-sir.vercel.app/demo.mp4).*
 
 ## The problem
 
@@ -18,25 +18,13 @@ When you need to refuse a request or ask for overdue payment, softening the word
 
 Choose a recipient, then speak or type what happened. As you speak, a live transcript shows what the app heard. You can mix English and an Indian language or type in Roman letters.
 
-![A spoken Hinglish rant appears on screen above the recording timer and Done ranting button.](docs/rant.jpg)
-
-*The transcript updates while recording.*
-
 ### The finished message
 
 Compare **Polite**, **Firm** and **Last warning**. Edit a draft, translate it, listen to it or preview a possible reply. Copy the result or share it through WhatsApp.
 
-![A polite Hinglish draft declines a Sunday presentation and offers Monday, with an estimated 11% chance of a fight.](docs/message.jpg)
-
-*The estimated chance of a fight drops from 94% for the original rant to 11% for this draft.*
-
 ### Decode
 
 Paste a message or upload a screenshot, PDF or voice note. Decode suggests what the sender may mean, what to do next and which details matter. Select **Rant back** to draft a reply with the original message in context.
-
-![Decode interprets a follow-up as impatience and suggests approving the slides or sending changes by 4 pm.](docs/decode.jpg)
-
-*In this example, the sender needs approval by 4 pm to send the slides to a client at 5 pm.*
 
 ## Sarvam integration
 
