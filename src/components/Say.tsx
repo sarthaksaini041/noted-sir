@@ -384,6 +384,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
             recipientLabel={recipient}
             onScene={onScene}
             onPractice={onPractice}
+            onBack={back}
           />
           {result.serious > 0.6 && (
             <p className="serious">
@@ -392,14 +393,6 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
               <a href="tel:14416">14416</a> to talk to a counsellor.
             </p>
           )}
-          <div className="rant-return">
-            <button className="text-button" onClick={() => back(false)}>
-              Edit rant
-            </button>
-            <button className="text-button" onClick={() => back(true)}>
-              New rant
-            </button>
-          </div>
         </div>
       </div>
     );

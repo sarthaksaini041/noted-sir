@@ -58,64 +58,74 @@
 }
 .spoken { line-height: 1.35; font-size: 1.3rem; font-weight: calc(350 + 450 * var(--heat)); min-height: 6.75em; }
 
-/* The meter and the switch share the wall. Only the message lifts off it. */
+/* Keep the paper, switch and estimate still as drafts change length. */
 .panel.rant-result { background: #edf2fb; min-width: 0; overflow-wrap: anywhere; }
-.slip, .rant-return { max-width: 41rem; margin-inline: auto; }
-.chance { display: flex; align-items: center; gap: clamp(1rem, 1.6vw, 1.7rem); line-height: 0.95; margin-bottom: clamp(1.25rem, 3.5vh, 2.4rem); }
-.chance span { max-width: 8em; font-size: clamp(1.35rem, 2vw, 2rem); font-weight: 800; letter-spacing: -0.035em; }
-.chance small { display: block; margin-top: 0.5em; font-size: 0.62em; font-weight: 600; letter-spacing: 0; color: #4b5366; }
-.chance strong {
-  font-size: clamp(5.3rem, 9vw, 10rem); font-weight: 800; line-height: 0.92; letter-spacing: -0.065em;
-  color: color-mix(in srgb, #c41b04 calc(var(--fight) * 100%), #1251da);
-  animation: dial 0.3s cubic-bezier(0.2, 0.8, 0.3, 1.3);
-}
-@keyframes dial { from { transform: translateY(0.14em) rotate(-5deg) scale(0.92); opacity: 0.55; } }
-.tones {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); position: relative;
-  cursor: grab; touch-action: pan-y; user-select: none; background: #dce4f3;
-  border-bottom: 3px solid #bac6db; margin-bottom: 1.3rem;
-}
-.tones::before {
-  content: ""; position: absolute; inset: 0 auto 0 0; width: calc(100% / 3);
-  background: var(--ink); box-shadow: 0 3px 0 #545056;
-  transform: translateX(calc(var(--stop) * 100%));
-  transition: transform 0.24s cubic-bezier(0.2,0.8,0.35,1.15);
-}
-.tones:active { cursor: grabbing; }
-.tones label { display: grid; place-items: center; position: relative; min-height: 3.4rem; cursor: inherit; }
-.tones input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
-.tones span { font-size: clamp(1rem, 1.55vw, 1.35rem); letter-spacing: -0.025em; font-weight: 700; text-align: center; transition: color 0.16s; }
-.tones :checked + span { color: #fff; }
-.tones label:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 4px; z-index: 1; }
+.slip, .serious { max-width: 41rem; margin-inline: auto; }
 .paper {
   position: relative; padding: clamp(1.1rem, 2vw, 1.8rem); background: white;
   box-shadow: 0 3px 1px #15295a1a, 0 10px 20px -10px #0a286c38;
-}
-.delivery {
-  transform-origin: center top; animation: deliver 0.42s 0.52s cubic-bezier(0.2, 0.8, 0.3, 1.1) backwards;
+  margin-bottom: clamp(1.4rem, 4dvh, 2.5rem);
 }
 .paper::after {
   content: ""; position: absolute; inset: calc(100% - 1px) 0 auto; height: 8px;
   background: linear-gradient(135deg, #fff 50%, transparent 51%) 0 0 / 16px 8px, linear-gradient(-135deg, #fff 50%, transparent 51%) 0 0 / 16px 8px;
 }
-@keyframes deliver { from { opacity: 0; transform: translate(-10%, -25%) rotate(-7deg); } }
-.paper[data-copied="true"] { animation: pluck 0.45s ease-out; }
-@keyframes pluck { 35% { transform: translateY(-9px) rotate(-1.5deg); } 75% { transform: translateY(2px) rotate(0.4deg); } }
 .paper textarea {
-  background: none; padding: 0; font-size: clamp(1.35rem, 2vw, 1.85rem); line-height: 1.25; font-weight: 600; letter-spacing: -0.02em;
-  field-sizing: content; min-height: 3.75em; max-height: 40dvh; resize: none;
+  background: none; padding: 0; font-size: clamp(1.35rem, 2vw, 1.85rem); line-height: 1.25; font-weight: 600;
+  letter-spacing: -0.02em; height: calc(3.75em + 2.75rem); resize: none; scrollbar-width: thin;
 }
+.paper:has(.check) textarea { height: 3.75em; margin-bottom: 0; }
+.slip .check { margin: 0 0 .8rem; font-size: 1rem; }
+.slip .check summary { padding-block: 0; line-height: 2.75rem; }
+.check p { color: var(--ink); font-weight: 500; }
 .paper textarea:focus-visible { outline-offset: 5px; outline-width: 2px; }
 .slip[aria-busy="true"] textarea { opacity: 0.5; }
-.pickers { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; margin: 0.7rem 0 1.2rem; }
-.send { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.35rem 1.15rem; }
-.slip .copy { display: flex; flex: 1 1 16rem; align-items: center; justify-content: space-between; gap: 0.4rem; min-height: 3.65rem; font-size: clamp(1.1rem, 1.5vw, 1.35rem); letter-spacing: -0.018em; }
+.slip .copy {
+  display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 0.4rem;
+  min-height: 3.65rem; font-size: clamp(1.1rem, 1.5vw, 1.35rem); letter-spacing: -0.018em;
+}
 .paper[data-copied="true"] .copy { background: #1251da; }
-.audition, .rant-return { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 0.7rem; }
-.audition { margin-top: 1.3rem; }
-.reply { margin-block: 0.8rem; font-size: 1.25rem; }
-.slip .more { margin-top: 0.4rem; }
-.rant-return { margin-top: 1.5rem; }
+.paper[data-copied="true"] svg { animation: tick .18s ease-out; }
+@keyframes tick { from { transform: scale(.65); opacity: .3; } }
+.tones {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); position: relative;
+  cursor: grab; touch-action: pan-y; user-select: none; background: #dce4f3;
+  border-bottom: 3px solid #bac6db;
+}
+.tones::after {
+  content: ""; position: absolute; inset: 100% auto auto 0; height: 3px; width: calc(100% / 3);
+  background: var(--ink); transform: translateX(calc(var(--stop) * 100%));
+  transition: transform 0.18s ease-out;
+}
+.tones:active { cursor: grabbing; }
+.tones label { display: grid; place-items: center; position: relative; min-height: 3.4rem; cursor: inherit; }
+.tones input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.tones span { font-size: clamp(1rem, 1.55vw, 1.35rem); letter-spacing: -0.025em; font-weight: 700; text-align: center; }
+.tones label:has(:checked) { background: var(--ink); color: #fff; }
+.tones label:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 4px; z-index: 1; }
+.chance {
+  display: flex; align-items: center; gap: clamp(.75rem, 1.6vw, 1.7rem);
+  line-height: 1.1; margin-block: clamp(1rem, 3dvh, 2.4rem);
+}
+.chance span { font-size: clamp(1.25rem, 1.7vw, 1.75rem); font-weight: 800; letter-spacing: -.025em; }
+.chance small { display: block; margin-top: .28em; font-size: .74em; font-weight: 600; letter-spacing: 0; color: #4b5366; }
+.chance strong {
+  flex: 0 0 2.55em; text-align: center; font-size: clamp(3.2rem, 5.25vw, 5.5rem);
+  font-weight: 800; line-height: 1; letter-spacing: -.065em;
+  color: color-mix(in srgb, #c41b04 calc(var(--fight) * 100%), #1251da);
+  animation: dial .22s ease-out;
+}
+@keyframes dial { from { transform: translateY(.1em); opacity: .55; } }
+.pickers { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 .5rem; }
+.slip summary { min-height: 44px; padding-block: .65rem; }
+.slip details p { margin-bottom: .6rem; }
+.tools { position: relative; }
+.more-toggle { width: fit-content; max-width: calc(100% - 5.5rem); }
+.new-rant { position: absolute; right: 0; top: 0; }
+.more { scroll-margin-bottom: 1rem; }
+.more .row { padding-block: .45rem; border-top: 1px solid #bac6db; }
+.reply { margin-block: .8rem; font-size: 1.15rem; }
+.serious a { display: inline-block; min-width: 44px; line-height: 44px; text-align: center; }
 @media (max-width: 56rem) {
   .rant .dock { min-height: 18rem; padding-top: 2.6rem; gap: 0.75rem; }
   .rant .dock:is([data-phase="permission"], [data-phase="working"]) { align-content: center; }
@@ -128,16 +138,17 @@
   .rant .others { font-size: 1.08rem; }
   .spoken { font-size: 1.06rem; min-height: 8.1em; }
   .rant .dock[data-phase="example"] { align-content: center; }
-  .chance { margin-bottom: 1rem; }
-  .chance strong { font-size: clamp(3.5rem, 18vw, 6rem); }
-  .chance span { font-size: clamp(1.13rem, 5vw, 1.5rem); }
-  .chance small { font-size: 0.75em; }
-  .tones { margin-bottom: 1rem; }
+  .served:has(.rant-result) .hole { height: clamp(14rem, 100dvh - 30rem, 46dvh); }
+  .panel.rant-result { padding: 1rem var(--side); }
+  .paper { padding: 1rem; margin-bottom: 1.4rem; }
+  .paper textarea { font-size: clamp(1.25rem, 5.5vw, 1.35rem); }
+  .slip .copy { min-height: 3rem; padding: .85rem 1rem; }
   .tones label { min-height: 3rem; }
-  .paper textarea { min-height: 2.5em; }
-  .slip .copy { min-height: 3rem; padding: 0.85rem 1rem; }
-  .pickers { margin: 0.4rem 0 0.85rem; }
-  .audition { font-size: 0.96rem; gap: 0 0.5rem; }
+  .chance { margin-block: .7rem; }
+  .chance strong { font-size: clamp(2.6rem, 11vw, 3.5rem); }
+  .chance span { font-size: clamp(1.125rem, 4.8vw, 1.35rem); }
+  .chance small { font-size: .875rem; }
+  .pickers { font-size: 1rem; }
 }
 @media (max-width: 56rem) and (max-height: 36rem) {
   .rant .dock[data-phase="typing"] { min-height: 0; padding-block: 1.5rem .75rem; gap: .25rem; }
