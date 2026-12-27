@@ -12,7 +12,7 @@ export const FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D sheet;
 uniform vec3 room, view;
-uniform vec2 turn, em, pinch;
+uniform vec2 turn, em;
 uniform float time, level, kick, material, counter;
 in vec2 uv;
 out vec4 colour;
@@ -67,8 +67,6 @@ vec4 letters() {
   bool hot = material > 0.;
   float energy = room.y * room.y;
   vec2 p = uv - .5;
-  // The leading edge narrows first, then the rest folds into the mouth.
-  p *= 1. + 3.8 * dot(p,pinch) * (1. - 4. * p * p);
   float rate = time * (8. + 23. * energy);
   vec2 tremor = vec2(sin(rate + uv.y * 5.), cos(rate * 1.13 + uv.x * 6.));
   p += em * (hot ? tremor * energy * (.008 + .041 * level) : vec2(0.,.018 * sin(time * 1.8 + uv.x * 2.)));
@@ -87,7 +85,7 @@ vec4 letters() {
   vec3 block = hot ? vec3(.26,.013,.006) : vec3(.005,.036,.32);
   vec2 slope = (tile.ba - .5) * 2.656;
   vec3 front = hot ? enamel(slope, depth) : latex(slope, depth);
-  return vec4(mix(block,front,face),cover);
+  return vec4(mix(block,front,face),cover * abs(material));
 }
 
 void main() {

@@ -2,18 +2,12 @@ import { letteringFont, stageFonts } from "./fonts";
 import { rasterize, type Box, type Part, type Job } from "./raster";
 import { FRAGMENT, VERTEX } from "./shader";
 
-const UNIFORMS = ["rect", "room", "view", "counter", "turn", "time", "level", "kick", "material", "em", "pinch"] as const;
-export type Motion = {
-  /** Fraction of the journey from the resting position into a mouth. */
-  pull: number;
-  mouth: [number, number];
-  drop: number;
-  dent: number;
-};
+const UNIFORMS = ["rect", "room", "view", "counter", "turn", "time", "level", "kick", "material", "em"] as const;
+export type Motion = { opacity: number; dent: number };
 export type Look = {
   /** 0.5 splits the room, above 1 only anger, below 0 only calm. */
-  edge: number; angry: number; calm: number; flip: boolean; level: number; time: number; gone: number;
-  turn?: number; counter?: number; view?: [number, number]; kick?: number; words?: Motion[];
+  edge: number; angry: number; calm: number; level: number; time: number;
+  turn: number; counter: number; view: [number, number]; kick: number; words: Motion[];
 };
 type Tile = {
   bounds: Box; angry: boolean; width: number; height: number; size: number; texture: Uint8ClampedArray;
@@ -122,7 +116,7 @@ export class Renderer {
     });
   }
 
-  draw({ edge, angry, calm, flip, level, time, gone, turn = Number(flip), counter = 1, view = [0, 0], kick = 0, words }: Look) {
+  draw({ edge, angry, calm, level, time, turn, counter, view, kick, words }: Look) {
     const { gl, at, canvas, width, height } = this;
     // Resizing an opaque WebGL buffer clears it to black. Repaint in the same frame,
     // even when a mobile browser changes its toolbar height during the handoff.
@@ -149,26 +143,15 @@ export class Renderer {
 
     gl.enable(gl.BLEND);
     this.shown.forEach(({ bounds: b, width, height, size, angry: hot }, i) => {
-      const motion = words?.[i];
-      const pull = motion?.pull ?? 0;
-      if (pull > 0.98 || gone >= 1 || pan > .9999) return;
-      const [mx, my] = motion?.mouth ?? [0.5, 0.5];
-      const drop = motion?.drop ?? 0;
-      const dent = motion?.dent ?? 0;
-      const scale = (1 - pull) * (1 - gone);
-      const w = b.w * scale * (1 + dent * 0.13) * Math.abs(Math.cos(yaw));
-      const h = b.h * scale * (1 - dent * 0.22 + drop * 0.2) * (1 - pan * 0.28);
-      const cx = b.x + b.w / 2;
-      const cy = b.y + b.h / 2;
-      // Curve around the cheek when the mouths sit directly underneath the words.
-      const arc = Math.sin(Math.PI * pull) * Math.min(0.15, Math.abs(my - cy) * .38);
-      const orbit = (flip ? 1 : -1) * pan * (hot ? .36 : .075);
-      const x = cx + (mx - cx) * pull + (hot === flip ? arc : -arc) + orbit + view[0] * .004;
-      const y = cy + (my - cy) * pull - drop * 0.19 + dent * b.h * 0.08 - view[1] * 0.004;
+      const { opacity, dent } = words[i];
+      if (opacity <= .01) return;
+      const w = b.w * (1 + dent * .065);
+      const h = b.h * (1 - dent * .12);
+      const x = b.x + b.w / 2 + view[0] * .004;
+      const y = b.y + b.h / 2 + dent * b.h * .045 - view[1] * .004;
       gl.bindTexture(gl.TEXTURE_2D, this.tiles[i]);
-      gl.uniform1f(at.material, hot ? 1 : -1);
+      gl.uniform1f(at.material, hot ? opacity : -opacity);
       gl.uniform2f(at.em, size / width, size / height);
-      gl.uniform2f(at.pinch, (mx - cx) * pull * (1 - pull), (my - cy) * pull * (1 - pull));
       gl.uniform4f(at.rect, x - w / 2, y - h / 2, w, h);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     });

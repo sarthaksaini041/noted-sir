@@ -29,10 +29,10 @@ function arrange(root: HTMLElement, hole: Element, split: boolean, served: boole
   });
   const wide = w > h * 1.4 && w >= 680;
   const words = !split
-    ? [wide ? box(.06, .13, .44, .68) : box(.075, .046, .85, .29)]
+    ? [wide ? box(.06, .13, .44, .68) : box(.08, .065, .84, .26)]
     : wide
       ? [box(.04, .135, .215, .61), box(.735, .135, .225, .61)]
-      : [box(.06, .063, .38, .28), box(.56, .063, .38, .28)];
+      : [box(.065, .069, .37, .255), box(.565, .069, .37, .255)];
   // FRAME in creature.ts gives the claws an extra tenth of the character's height below the counter.
   const above = Math.min(h * (wide ? 1 : .63), w * (wide ? .38 : .87));
   const height = above * 1.1;
@@ -83,7 +83,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   let seat: Frame;
   let hole: Element;
   let pending = 0;
-  let age = 0, hold = 0;
+  let age = 0;
   let transfer: { from: number; started: number; center: number; counter: number; height: number } | undefined;
   let turn = 0, edge = intro ? 1.23 : .5, swing = 0, speed = 0, volume = 0;
   let center = 0, counter = 0, height = 0;
@@ -113,8 +113,6 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     if (!intro) return;
     intro = false;
     age = 2.5;
-    swing = speed = 0;
-    edge = .5;
     request();
   };
   const watch = (e: PointerEvent) => {
@@ -172,6 +170,9 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
         previous.text === next.text && previous.sent === next.sent && previous.flip === next.flip &&
         previous.served === next.served && (previous.heat > .45) === (next.heat > .45)) return;
     seat = place;
+    // A taller dock can arrive before the spring catches up. Keep the claws in
+    // its top padding, out of the heading and the hit area of the controls.
+    cast.style.clipPath = next.served ? "" : `inset(0 0 ${Math.max(0, seat.screenH - seat.counter - 37)}px)`;
     if (resized) {
       actor.style.width = `${seat.width}px`;
       actor.style.height = `${seat.height}px`;
@@ -202,7 +203,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     frame = 0;
     if (stopped || document.hidden || !seat) return;
     const elapsed = before ? Math.max(0, now - before) : 0;
-    const dt = elapsed * .001;
+    const dt = Math.min(elapsed, 64) * .001;
     before = now;
     time += dt;
     const reduced = still.matches;
@@ -229,47 +230,41 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       transfer = undefined;
     }
     // Keep the current angle if another tap reverses the turn.
-    turn = reduced ? Number(target.flip) : clamp(turn + (target.flip ? 1 : -1) * dt / .58);
+    turn = reduced ? Number(target.flip) : clamp(turn + (target.flip ? 1 : -1) * dt / .44);
     // Lead the words with the heads.
     const yaw = step(turn, .18, 1);
     const pivot = step(turn, 0, .82);
     const flip = yaw >= .5;
     // Time the gulp from the arrival of the answer, independently of the previous frame.
     const hand = direct();
-    const taking = hand < .32;
+    const taking = hand < .19;
     if (ready && target.flip === flip && !taking) {
-      // Keep the baseline steady while the user types or backspaces.
-      const edit = shown && shown.sent === target.sent &&
-        (target.text.startsWith(shown.text) || shown.text.startsWith(target.text));
-      if (!edit) age = -dt;
+      if (!shown || shown.served !== ready.shot.served || shown.flip !== ready.shot.flip) age = -dt;
       shown = ready.shot;
       renderer.show(ready.tiles);
       ready = undefined;
       root.dataset.words = "";
     }
-    if (shown) {
-      if (intro && !awake && age >= .68 && hold < .56) hold += dt;
-      else age += dt;
-    }
-    if (intro && age > 2.34) intro = false;
+    if (shown) age += dt;
+    if (intro && age > 1.32) intro = false;
     const mood = moodOf(target);
     const heat = target.heat;
     const beat = reduced ? 3.2 : time;
-    const bite = intro ? step(age, .72, 1.07) : step(hand, 0, .32);
-    const spit = intro ? step(age, 1.11, 1.58) : step(hand, .48, .88);
+    const bite = intro ? step(age, .34, .61) : step(hand, 0, .19);
+    const spit = intro ? step(age, .61, .98) : step(hand, .21, .48);
     const chew = bite * (1 - spit);
     // On the phone the beast plays the other person, even in a cooling room.
     let aim: number = target.call ? 1 : mood;
     if (intro) {
       aim = .32 * (1 - bite) - .32 * chew;
-      edge = mix(1.23, .5, step(age, .91, 1.46)) - .052 * impact(age - 1.46);
+      edge = mix(1.23, .5, step(age, .38, .85)) - .04 * impact(age - .85);
     } else if (transfer) {
-      edge = mix(transfer.from, edgeOf(mood), step(hand, .18, .62));
+      edge = mix(transfer.from, edgeOf(mood), step(hand, .09, .45));
       if (taking && shown) aim = moodOf(shown);
-      if (hand >= .98) transfer = undefined;
+      if (hand >= .74) transfer = undefined;
     } else edge = mix(edge, edgeOf(mood), ease(8));
 
-    if (reduced || dt > .36) { swing = aim; speed = 0; }
+    if (reduced) { swing = aim; speed = 0; }
     else {
       // Substep the spring on a slow frame so an overshoot never grows into a wobble.
       for (let left = dt; left > 0; left -= .016) {
@@ -279,7 +274,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       }
     }
     const follow = ease(10);
-    const cross = transfer ? step(hand, 0, .44) : follow;
+    const cross = transfer ? step(hand, 0, .38) : follow;
     center = mix(transfer?.center ?? center, seat.center, cross);
     counter = mix(transfer?.counter ?? counter, seat.counter, cross);
     height = mix(transfer?.height ?? height, seat.height, cross);
@@ -296,7 +291,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       mood: Math.max(-1.1, Math.min(1.1, swing)),
       yell: target.call ? volume : Math.min(1, Math.max(volume * 1.15, voice * .82, chew)),
       talk: target.call ? 0 : Math.max(voice, chew), time: beat, look, flip: mirrored, turn: pivot,
-      still: reduced, opening: !reduced && !target.flip && target.sent !== undefined,
+      still: reduced, opening: intro,
     });
     if (drawn) posed = acting;
     redraw = false;
@@ -317,36 +312,23 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     let kick = 0;
     for (let i = 0; shown && i < (shown.sent === undefined ? 1 : 2); i++) {
       const hot = i === 0 ? shown.heat > .45 : shown.heat <= .45;
-      const side = (hot ? -1 : 1) * Math.cos(Math.PI * pivot);
-      const lead = hot ? swing : -swing;
-      const mouth: [number, number] = [
-        (center + side * (.23 - .2 * lead) * height) / seat.screenW,
-        (counter - height * (hot ? .35 : .4)) / seat.screenH,
-      ];
-      let pull = 0, drop = 0, dent = 0;
+      // Keep each phrase in its own space through the bite and turn.
+      // Reversing a turn simply runs the same visibility curve backwards.
+      let opacity = shown.flip === flip ? Math.abs(Math.cos(Math.PI * yaw)) : 0;
+      let dent = 0;
       if (intro) {
-        if (hot) {
-          pull = bite * (1 - step(age, 1.72, 2.09));
-          drop = (seat.screenW < 700 ? .04 : .18) * (1 - clamp(age / .21) ** 3);
-          dent = impact(age - .21) + .62 * impact(age - 2.09);
-        } else {
-          pull = 1 - spit;
-          dent = .52 * impact(age - 1.58);
-        }
+        if (!hot) opacity *= spit;
+        dent = hot ? impact(age - .16) : .52 * impact(age - .98);
       } else if (transfer) {
-        pull = taking || !shown.served ? bite : 1 - spit;
-        dent = .47 * impact(hand - .88);
-      } else if (!reduced && shown.sent === undefined && !turn && hot) {
-        drop = (seat.screenW < 700 ? .09 : .28) * (1 - clamp(age / .14) ** 3);
-        dent = .65 * impact(age - .14);
+        opacity *= shown.served ? spit : 1 - bite;
+        dent = .47 * impact(hand - .48);
       }
-      if (shown.flip !== flip) pull = 1;
       kick += dent * (hot ? 1 : -.4);
-      words.push({ mouth, pull, drop, dent });
+      words.push({ opacity, dent });
     }
     renderer.draw({
       edge, angry: mood === 1 ? heat : .98, calm: mood === -1 ? heat : .03,
-      flip, turn: yaw, view: look, counter: counter / seat.screenH, level: volume, kick, time: beat, words, gone: 0,
+      turn: yaw, view: look, counter: counter / seat.screenH, level: volume, kick, time: beat, words,
     });
     if (!root.hasAttribute("data-ready")) root.dataset.ready = "";
     const room = roomAt(transfer ? .45 + .5 * (edge - .5) : heat).toFixed(2);
@@ -395,6 +377,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       canvas.remove();
       lip.remove();
       actor.remove();
+      cast.style.removeProperty("clip-path");
       document.documentElement.style.removeProperty("--room");
     },
   };
