@@ -1,5 +1,5 @@
-.decode .file { position: relative; }
-.decode .file input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; font-size: 0; }
+.decode .file { position: relative; display: inline-flex; align-items: center; }
+.decode .file input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; font-size: 0; }
 .decode .file:has(:focus-visible) { outline: 3px solid; outline-offset: 4px; }
 .decode .decode-dock { min-height: 15rem; overflow: clip; }
 .decode-error { color: #b52200; font-weight: 700; font-size: 1.25rem; }
@@ -65,12 +65,14 @@
 .decode-answer dl { display: grid; grid-template-columns: auto 1fr; gap: 0.65rem 1.2rem; margin: 1.65rem 0; font-size: clamp(1.0625rem, 1.5vw, 1.35rem); }
 .decode-answer dt { font-weight: 800; }
 
+.decode .text-button, .decode .link { min-height: 44px; color: #64545a; font-weight: 600; text-decoration-thickness: 1px; }
+
 @media (max-width: 56rem) {
   .decode .decode-dock { padding-top: 2.6rem; min-height: 19.5rem; }
-  .decode-dock form { justify-content: space-between; }
+  .decode-dock form { justify-content: space-between; column-gap: 0.5rem; }
   .decode-dock form .button:only-of-type { margin-bottom: 2.6rem; }
   .decode-dock form .button { width: 100%; }
-  .decode-dock .link, .decode-dock .text-button { font-size: 1rem; }
+  .decode-dock .link, .decode-dock .text-button { font-size: clamp(0.9375rem, 4.1vw, 1rem); }
   .decode-dock textarea { font-size: 1.0625rem; }
   .decode-mood { font-size: clamp(2.1rem, 10vw, 3rem); margin: 1rem 0 0.7rem; }
   .decode-answer dl { gap: 0.45rem 0.8rem; margin: 1.1rem 0; }

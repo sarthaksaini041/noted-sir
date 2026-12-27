@@ -325,7 +325,7 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
         {idle || typing ? (
           <>
             {error ? <p className="decode-error" role="alert">{error}</p> : (
-              <h1>Paste what they sent.<br />See what they meant.</h1>
+              <h1>Paste their message.<br />See what they meant.</h1>
             )}
             <form onSubmit={(e) => {
               e.preventDefault();
@@ -345,7 +345,7 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
                   }
                 }}
                 onChange={(e) => { setError(""); setMessage(e.target.value); }}
-                placeholder="Paste a message or drop a screenshot"
+                placeholder="Paste text or drop a screenshot"
               />
               {typing ? (
                 <button autoFocus className="button" type="button" onClick={reset}>Stop</button>
