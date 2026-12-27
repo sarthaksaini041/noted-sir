@@ -29,13 +29,18 @@ export class Actor {
 
   private async load(canvas: HTMLCanvasElement) {
     const { signal } = this.abort;
-    const [{ Creature }, model] = await Promise.all([
-      import("./creature"),
+    // Build the studio while the much larger mesh is still on the wire.
+    const [rig, model] = await Promise.all([
+      import("./creature").then(async ({ Creature }) => {
+        await new Promise(requestAnimationFrame);
+        signal.throwIfAborted();
+        this.local = new Creature(canvas);
+        return this.local;
+      }),
       fetch("/mascot.glb", { signal }).then((res) => res.arrayBuffer()),
     ]);
     signal.throwIfAborted();
-    this.local = new Creature(canvas);
-    await this.local.load(model);
+    await rig.load(model);
     signal.throwIfAborted();
     this.loaded = true;
     this.request();

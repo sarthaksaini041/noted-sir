@@ -403,6 +403,39 @@ function bendable(mesh: Mesh): Bend {
   return bend;
 }
 
+/** The five animated meshes have at most four relative shape keys each.
+ * Feed their quantized deltas straight to the vertex shader instead of
+ * unpacking every vertex into float textures on the first visible frame. */
+function bindShapes(mesh: Mesh) {
+  const { geometry, morphTargetInfluences: weights } = mesh;
+  if (!weights?.length || !geometry.morphTargetsRelative || Array.isArray(mesh.material)) return;
+  const { position, normal } = geometry.morphAttributes;
+  if (!position || !normal || position.length !== normal.length || weights.length > 4) return;
+
+  const material = mesh.material.clone();
+  const prepare = mesh.material.onBeforeCompile;
+  const indices = position.map((attribute, i) => {
+    geometry.setAttribute(`delta${i}`, attribute);
+    geometry.setAttribute(`slope${i}`, normal[i]);
+    return i;
+  });
+  geometry.morphAttributes = {};
+  mesh.frustumCulled = false;
+  material.customProgramCacheKey = () => `shapes:${material.name}:${indices.length}`;
+  material.onBeforeCompile = (shader, renderer) => {
+    prepare.call(material, shader, renderer);
+    shader.uniforms.weights = { value: weights };
+    shader.vertexShader = [
+      `uniform float weights[${indices.length}];`,
+      ...indices.map(i => `attribute vec3 delta${i}, slope${i};`),
+      shader.vertexShader
+        .replace("#include <morphtarget_vertex>", indices.map(i => `transformed += delta${i} * weights[${i}];`).join("\n"))
+        .replace("#include <morphnormal_vertex>", indices.map(i => `objectNormal += slope${i} * weights[${i}];`).join("\n")),
+    ].join("\n");
+  };
+  mesh.material = material;
+}
+
 /** Brings the Blender mascot to life on its own see-through canvas. Throws if the browser has no WebGL 2. */
 export class Creature {
   private renderer: WebGLRenderer;
@@ -459,6 +492,7 @@ export class Creature {
           );
         };
       }
+      if (o instanceof Mesh) bindShapes(o);
     });
     // A curved lash on the closed lids keeps a wink readable at phone size.
     for (const side of ["L", "R"] as const) {
@@ -483,6 +517,8 @@ export class Creature {
     this.body.add(scene);
     const neck = (name: string) => bendable(this.parts.get(name) as Mesh);
     const necks = { beast: neck("neck_beast"), calm: neck("neck_calm") };
+    await new Promise(requestAnimationFrame);
+    if (this.gone) return;
     await this.renderer.compileAsync(this.scene, this.camera);
     this.necks = necks;
   }
