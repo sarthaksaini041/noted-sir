@@ -12,7 +12,7 @@
 .cast:has([data-awake]) ~ .app .opening-pose, .stage:has(.stage-plain) ~ .app .opening-pose { display: none; }
 
 .answering { margin-bottom: 0.4rem; }
-.sentence input { border: 0; border-bottom: 2px solid; background: none; width: 100%; margin-top: 0.5rem; display: block; font-weight: 700; border-radius: 0; }
+.sentence input { border: 0; border-bottom: 2px solid; background: none; width: 100%; min-height: 44px; display: block; font-weight: 700; border-radius: 0; }
 .sentence input::placeholder { color: inherit; opacity: 0.75; }
 .button.huge { display: flex; justify-content: space-between; width: 100%; padding: 1.35rem 1.6rem; font-size: clamp(1.9rem, 3.2vw, 3rem); font-weight: 800; line-height: 1; text-align: left; }
 .careful { margin-top: 0.7rem; font-weight: 700; color: #c01400; }
@@ -31,9 +31,13 @@
 }
 .rant .dock h1 span { display: block; }
 .rant .choose { min-width: 0; overflow-wrap: anywhere; }
-.rant .sentence { font-size: clamp(1.2rem, 1.65vw, 1.5rem); margin-bottom: 0.8rem; }
+.rant .sentence { font-size: clamp(1.2rem, 1.65vw, 1.5rem); margin-bottom: 0.5rem; }
 .sentence label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.32em; }
-.sentence select { padding-right: 1em; background: linear-gradient(45deg, transparent 50%, currentColor 51%) right 0.36em top 55% / 0.35em 0.35em no-repeat, linear-gradient(-45deg, transparent 50%, currentColor 51%) right 0.02em top 55% / 0.35em 0.35em no-repeat; }
+.sentence select, .pickers select {
+  min-height: 44px; align-items: center; padding-right: 1.2em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='12' viewBox='0 0 18 12'%3E%3Cpath d='m2 2 7 7 7-7' fill='none' stroke='%230b0305' stroke-width='3'/%3E%3C/svg%3E") right center / .85em auto no-repeat;
+}
+.sentence option, .pickers option { min-height: 44px; }
 .rant .huge { align-items: center; letter-spacing: -0.035em; gap: 0.5rem; }
 .rant .huge svg { transition: transform 0.24s ease-out; }
 .rant .huge:hover svg { transform: rotate(12deg); }
@@ -42,8 +46,8 @@
 .rant .link, .rant .text-button, .slip .text-button { min-height: 44px; }
 .rant .dock > .live-control { justify-self: start; }
 .rant form { gap: 0 1.2rem; }
-.rant textarea { font-weight: calc(350 + 450 * var(--heat)); line-height: 1.3; background: #f3f1ef; }
-.rant form .button:not(:disabled) span, .rant .tremble {
+.rant textarea { font-weight: 550; line-height: 1.3; background: #f3f1ef; }
+.rant .tremble {
   display: inline-block;
   font-weight: calc(350 + 450 * var(--heat));
   animation: temper calc(0.65s - 0.48s * var(--heat)) linear infinite;
@@ -115,7 +119,11 @@
 @media (max-width: 56rem) {
   .rant .dock { min-height: 18rem; padding-top: 2.6rem; gap: 0.75rem; }
   .rant .dock:is([data-phase="permission"], [data-phase="working"]) { align-content: center; }
-  .rant .sentence { margin-bottom: 0.65rem; }
+  .rant .sentence { margin-bottom: 0.4rem; }
+  .rant:has([data-phase="typing"], .sentence input, .problem, .answering) { grid-template-rows: minmax(10rem, 1fr) auto; }
+  .rant form { justify-content: space-between; column-gap: 0.7rem; }
+  .rant form .button { padding-inline: 1.1rem; }
+  .rant textarea { resize: none; }
   .rant .huge { padding: 1rem 1.2rem; }
   .rant .others { font-size: 1.08rem; }
   .spoken { font-size: 1.06rem; min-height: 8.1em; }
@@ -130,6 +138,12 @@
   .slip .copy { min-height: 3rem; padding: 0.85rem 1rem; }
   .pickers { margin: 0.4rem 0 0.85rem; }
   .audition { font-size: 0.96rem; gap: 0 0.5rem; }
+}
+@media (max-width: 56rem) and (max-height: 36rem) {
+  .rant .dock[data-phase="typing"] { min-height: 0; padding-block: 1.5rem .75rem; gap: .25rem; }
+  .rant .dock[data-phase="typing"] h1 { position: absolute; clip-path: inset(50%); height: 1px; overflow: hidden; }
+  .rant .problem { margin-block: .5rem; padding: .55rem .75rem; }
+  .rant textarea { height: 4.5em; padding-block: .5rem; }
 }
 @media (forced-colors: active) {
   .tones :checked + span { text-decoration: underline 4px; }

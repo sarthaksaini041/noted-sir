@@ -43,7 +43,7 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image" },
   openGraph: { title: "Noted, Sir", description, type: "website" },
 };
-export const viewport: Viewport = { themeColor: "#ff290a" };
+export const viewport: Viewport = { themeColor: "#ff290a", interactiveWidget: "resizes-content" };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (

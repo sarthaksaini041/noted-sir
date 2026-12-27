@@ -59,6 +59,7 @@ h1:focus-visible { outline: none; }
 }
 
 body { position: relative; }
+body:has(textarea:focus, .sentence input:focus) { padding-bottom: var(--keyboard, 0); }
 .app { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
 nav {
   color: white; display: flex; align-items: center; justify-content: space-between;
@@ -66,17 +67,16 @@ nav {
 }
 nav strong { font: 800 clamp(1.55rem, 2.2vw, 2.1rem)/1 var(--hard); letter-spacing: -.045em; }
 nav strong span { font-family: var(--round); }
-.modes { display: grid; grid-template-columns: 1fr 1fr; position: relative; margin-right: -.6rem; }
-.modes::after {
-  content: ""; position: absolute; pointer-events: none; bottom: .16rem; left: 12.5%; width: 25%; height: 3px;
-  background: currentColor; transition: transform .48s cubic-bezier(.22,.76,.21,1.2);
+.modes { display: flex; margin-right: -.5rem; }
+.modes button::after {
+  content: ""; position: absolute; bottom: .16rem; inset-inline: .5rem; height: 3px;
+  background: currentColor; transform: scaleX(0); transition: transform .18s ease;
 }
-.modes[data-tab="decode"]::after { transform: translateX(200%); }
+.modes button[aria-pressed="true"]::after { transform: scaleX(1); }
 nav button {
-  background: transparent; border: 0; padding: 0 .6rem; min-height: 44px;
-  font-size: clamp(1rem, 1.4vw, 1.25rem); font-weight: 600; transition: transform .18s ease;
+  position: relative; background: transparent; border: 0; padding: 0 .5rem; min-height: 44px;
+  font-size: clamp(1rem, 1.4vw, 1.25rem); font-weight: 700; transition: transform .18s ease;
 }
-nav button[aria-pressed="true"] { font-weight: 800; }
 nav button:hover { transform: translateY(-2px); }
 nav button:active { transform: translateY(1px); }
 nav button:focus-visible { outline-color: white; outline-offset: 0; }

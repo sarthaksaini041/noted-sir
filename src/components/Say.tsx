@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { micProblem, record, toClips, type Recording } from "@/lib/audio";
 import { LANGUAGES } from "@/lib/languages";
 import { formOf, problem, request } from "@/lib/request";
@@ -38,7 +38,7 @@ export const DEMO: Scene[] = [
 ];
 const MAX_SECONDS = 29;
 /** An example is spoken at this pace, a few words on the stage at a time. */
-const WORD_MS = 270;
+const WORD_MS = 190;
 const WORDS_ON_STAGE = 4;
 
 type Phase = "idle" | "typing" | "example" | "permission" | "recording" | "working" | "served";
@@ -137,23 +137,25 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
   const previousPhase = useRef(phase);
   const recipient = who === "other" ? other.trim() || "someone I know" : who;
 
-  useEffect(() => onLayout(phase === "served" ? "served" : "open"), [onLayout, phase]);
-  useEffect(
-    () => () => {
+  useLayoutEffect(() => onLayout(phase === "served" ? "served" : "open"), [onLayout, phase]);
+  useLayoutEffect(() => {
+    // Returning from Decode must never restart an interrupted recording.
+    if (session.current?.signal.aborted) cancel();
+    return () => {
       session.current?.abort();
+      recording.current = null;
       level.current = 0;
-    },
-    [level],
-  );
+    };
+  }, [level]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (previousPhase.current === phase) return;
     previousPhase.current = phase;
     if (phase === "served") {
       window.scrollTo(0, 0);
       heading.current?.focus({ preventScroll: true });
     } else {
-      dock.current?.querySelector<HTMLElement>("textarea, .primary, .live-control")?.focus();
+      dock.current?.querySelector<HTMLElement>("textarea, .primary, .live-control")?.focus({ preventScroll: true });
     }
   }, [phase]);
 
@@ -404,14 +406,16 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
 
   const typing = phase === "typing";
   return (
-    <div className="open rant">
+    <div className="open rant" onKeyDown={(e) => {
+      if (e.key === "Escape" && !e.nativeEvent.isComposing && session.current) cancel();
+    }}>
       <div className="hole" data-stage-hole>
         {phase === "idle" && <img className="opening-pose" src="/opening.webp" alt="" width="777" height="602" fetchPriority="low" />}
       </div>
       <div ref={dock} className="dock" data-phase={phase} style={{ "--heat": heat } as CSSProperties}>
         {(phase === "idle" || typing) && (
           <>
-            <h1>{replyingTo ? "What do you want to say back?" : (
+            <h1>{replyingTo ? "What do you want to say back?" : typing ? "What do you really want to say?" : (
               <>Rant in any of {LANGUAGES.length} languages. <span>Get a message you can send.</span></>
             )}</h1>
             <div className="choose">
@@ -426,7 +430,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
               )}
               <div className="sentence">
                 <label>
-                  I’m angry at{" "}
+                  {replyingTo ? "I’m replying to" : "I’m angry at"}{" "}
                   <select value={who} onChange={(e) => setWho(e.target.value)}>
                     {PEOPLE.map((p) => (
                       <option key={p}>{p}</option>
@@ -436,6 +440,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
                 </label>
                 {who === "other" && (
                   <input
+                    autoFocus
                     aria-label="Who is it?"
                     placeholder="HR, the gym, my bank…"
                     maxLength={60}
@@ -462,6 +467,12 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
                     maxLength={1500}
                     rows={3}
                     placeholder="No manners needed."
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.nativeEvent.isComposing && typed.trim()) {
+                        e.preventDefault();
+                        e.currentTarget.form?.requestSubmit();
+                      }
+                    }}
                     onChange={(e) => {
                       const now = performance.now();
                       const pace = Math.max(0, 1 - (now - lastKey.current) / 440);
@@ -472,7 +483,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
                     }}
                   />
                   <button className="button" disabled={!typed.trim()}>
-                    <span>Filter it</span>
+                    Rewrite it
                   </button>
                   <button type="button" className="text-button" onClick={start}>
                     Use the mic
@@ -512,7 +523,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
             <div>
               <p className="spoken">{said}</p>
               <button className="text-button live-control" onClick={cancel}>
-                Stop
+                Cancel example
               </button>
             </div>
           </>
@@ -527,7 +538,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
         )}
         {phase === "recording" && (
           <>
-            <h1 className="tremble">Listening…</h1>
+            <h1 className="tremble" role="status">Listening…</h1>
             <div>
               <button
                 className="button huge live-control"
