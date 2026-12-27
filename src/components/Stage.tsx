@@ -83,7 +83,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   let seat: Frame;
   let hole: Element;
   let pending = 0;
-  let age = 0;
+  let age = 0, ink = 1;
   let transfer: { from: number; started: number; center: number; counter: number; height: number } | undefined;
   let turn = 0, edge = intro ? 1.23 : .5, swing = 0, speed = 0, volume = 0;
   let center = 0, counter = 0, height = 0;
@@ -238,7 +238,15 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     // Time the gulp from the arrival of the answer, independently of the previous frame.
     const hand = direct();
     const taking = hand < .19;
-    if (ready && target.flip === flip && !taking) {
+    // A change of speaker can cross the seam before the next tile arrives.
+    // Swap at zero opacity, then bring the words back on their own colour.
+    // Edits within the same room stay at full strength throughout.
+    const mood = moodOf(target);
+    const changing = shown && shown.flip === target.flip && moodOf(shown) !== mood;
+    if (reduced || transfer || shown?.flip !== target.flip) ink = 1;
+    else if (changing) ink = Math.max(0, ink - dt / .075);
+    else if (mood * (edge - .5) >= 0) ink = Math.min(1, ink + dt / .1);
+    if (ready && target.flip === flip && !taking && (!changing || !ink || reduced || transfer)) {
       if (!shown || shown.served !== ready.shot.served || shown.flip !== ready.shot.flip) age = -dt;
       shown = ready.shot;
       renderer.show(ready.tiles);
@@ -247,7 +255,6 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     }
     if (shown) age += dt;
     if (intro && age > 1.32) intro = false;
-    const mood = moodOf(target);
     const heat = target.heat;
     const beat = reduced ? 3.2 : time;
     const bite = intro ? step(age, .34, .61) : step(hand, 0, .19);
@@ -314,7 +321,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       const hot = i === 0 ? shown.heat > .45 : shown.heat <= .45;
       // Keep each phrase in its own space through the bite and turn.
       // Reversing a turn simply runs the same visibility curve backwards.
-      let opacity = shown.flip === flip ? Math.abs(Math.cos(Math.PI * yaw)) : 0;
+      let opacity = shown.flip === flip ? ink * Math.abs(Math.cos(Math.PI * yaw)) : 0;
       let dent = 0;
       if (intro) {
         if (!hot) opacity *= spit;
