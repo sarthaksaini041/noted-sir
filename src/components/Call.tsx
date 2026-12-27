@@ -260,28 +260,25 @@ export function Call(props: Props) {
     <section className="practice-call" aria-label="Practice call" onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
       <div data-stage-hole />
       <div className="call-counter">
-        <div role="status">
+        <div role="status" data-active={active}>
           {phase === "live" ? (
             <h1 className="call-caption"><span className="sr">{detail}. </span>{line}</h1>
           ) : (
             <>
-              <h1>{phase === "ready" ? `Practise with ${who}` : phase === "dialling" ? "Allow mic access to talk" : detail}</h1>
+              <h1>{phase === "ready" ? `An AI will play ${who}.` : phase === "dialling" ? "Allow mic access to talk" : detail}</h1>
               {phase === "ready" && <p>Sarvam can save your message, voice and transcript.</p>}
               <p className="sr">{line}</p>
             </>
           )}
         </div>
-        <div className="call-actions">
-          {phase === "ready" && <button className="text-button" onClick={onClose}>Back</button>}
-          <button type="button" className="button call-action" data-active={active} autoFocus
-            onClick={phase === "ready" ? start : close}>
-            {phase !== "done" && <svg aria-hidden="true" viewBox="0 0 32 32" fill="currentColor">
-              <path d="M4 4 9 2q2-1 3 2l2 6q.4 1.5-1 2.5L11 14q3 5 8 8l2-3q1-1 3-.4l5 2q2 1 1 3l-2 5q-1 2-4 1C13 27 5 19 3 9Q2 5 4 4Z"/>
-            </svg>}
-            {phase === "ready" ? "Start call" : active ? "Hang up" : "Back to message"}
-            {active && <span className="time">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span>}
-          </button>
-        </div>
+        <button type="button" className="button call-action" data-active={active} autoFocus
+          onClick={phase === "ready" ? start : close}>
+          {phase !== "done" && <svg aria-hidden="true" viewBox="0 0 32 32" fill="currentColor">
+            <path d="M4 4 9 2q2-1 3 2l2 6q.4 1.5-1 2.5L11 14q3 5 8 8l2-3q1-1 3-.4l5 2q2 1 1 3l-2 5q-1 2-4 1C13 27 5 19 3 9Q2 5 4 4Z"/>
+          </svg>}
+          {phase === "ready" ? "Start practice call" : active ? "Hang up" : "Back to message"}
+          {active && <span className="time">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span>}
+        </button>
       </div>
     </section>
   );
