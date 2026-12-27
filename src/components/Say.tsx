@@ -373,7 +373,13 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
     return (
       <div className="served" inert={practising}>
         <div className="hole" data-stage-hole={practising ? undefined : ""} />
-        <div className="panel rant-result">
+        <div
+          className="panel rant-result"
+          onAnimationEnd={(e) => {
+            // Switching back from Decode should reveal the existing message immediately.
+            if (e.target === e.currentTarget) e.currentTarget.style.animation = "none";
+          }}
+        >
           <h1 ref={heading} tabIndex={-1} className="sr">
             Your message is ready
           </h1>
@@ -494,7 +500,7 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
                 </form>
               ) : (
                 <>
-                  <button className="button huge primary" onClick={start}>
+                  <button className="button huge primary" autoFocus={!!replyingTo} onClick={start}>
                     Start ranting <Mic />
                   </button>
                   <div className="others">

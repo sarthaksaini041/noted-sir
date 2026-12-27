@@ -304,7 +304,12 @@ export function Slip({ rant, result, recipient, recipientLabel, onScene, onPract
   return (
     <section className="slip" aria-label="Your message" aria-busy={waiting}>
       <div className="paper" data-copied={copied}>
-        <label className="sr" htmlFor="message">Message to {recipientLabel}</label>
+        <label className="edit-message" htmlFor="message">
+          <span className="sr">Edit message to {recipientLabel}</span>
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="m4 16 13-13 4 4-13 13-5 1zM14 6l4 4" />
+          </svg>
+        </label>
         <textarea
           ref={editor}
           id="message"

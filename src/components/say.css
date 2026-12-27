@@ -65,7 +65,8 @@
 .panel.rant-result { background: #edf2fb; min-width: 0; overflow-wrap: anywhere; }
 .slip, .serious { max-width: 41rem; margin-inline: auto; }
 .paper {
-  position: relative; padding: clamp(1.1rem, 2vw, 1.8rem); background: white;
+  --inset: clamp(1.1rem, 2vw, 1.8rem);
+  position: relative; padding: var(--inset); background: white;
   box-shadow: 0 3px 1px #15295a1a, 0 10px 20px -10px #0a286c38;
   margin-bottom: clamp(1.4rem, 4dvh, 2.5rem);
 }
@@ -73,8 +74,12 @@
   content: ""; position: absolute; inset: calc(100% - 1px) 0 auto; height: 8px;
   background: linear-gradient(135deg, #fff 50%, transparent 51%) 0 0 / 16px 8px, linear-gradient(-135deg, #fff 50%, transparent 51%) 0 0 / 16px 8px;
 }
+.edit-message {
+  display: grid; place-items: center; position: absolute; top: calc(var(--inset) - 9px); right: calc(var(--inset) - 10px);
+  width: 44px; height: 44px; color: #4b5366; cursor: text;
+}
 .paper textarea {
-  background: none; padding: 0; font-size: clamp(1.35rem, 2vw, 1.85rem); line-height: 1.25; font-weight: 600;
+  width: calc(100% - 2.2rem); background: none; padding: 0; font-size: clamp(1.35rem, 2vw, 1.85rem); line-height: 1.25; font-weight: 600;
   letter-spacing: -0.02em; height: calc(3.75em + 2.75rem); resize: none; scrollbar-width: thin;
 }
 .paper:has(.check) textarea { height: 3.75em; margin-bottom: 0; }
@@ -144,8 +149,8 @@
   .spoken { font-size: 1.06rem; min-height: 8.1em; }
   .rant .dock[data-phase="example"] { align-content: center; }
   .served:has(.rant-result) .hole { height: clamp(14rem, 100dvh - 30rem, 46dvh); }
-  .panel.rant-result { padding: 1rem var(--side); }
-  .paper { padding: 1rem; margin-bottom: 1.4rem; }
+  .panel.rant-result { min-height: clamp(54dvh, 30rem, 100dvh - 14rem); padding: 1rem var(--side); }
+  .paper { --inset: 1rem; margin-bottom: 1.4rem; }
   .paper textarea { font-size: clamp(1.25rem, 5.5vw, 1.35rem); }
   .slip .copy { min-height: 3rem; padding: .85rem 1rem; }
   .tones label { min-height: 3rem; }
