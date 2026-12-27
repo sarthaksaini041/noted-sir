@@ -41,6 +41,13 @@ export function App({ callEnabled }: { callEnabled: boolean }) {
   function turn(to: typeof tab) {
     if (practice && to === "say") return closeCall();
     if (to === tab) return;
+    // Activity suspends Decode's request handlers. Run its existing Stop/Escape
+    // path first so a cancelled request returns to the filled-in editor.
+    if (tab === "decode") {
+      document.querySelector(".open.decode")?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    }
     setPractice(null);
     setCallScene(null);
     scroll.current[tab] = practice ? returnTo.current?.top ?? 0 : window.scrollY;
@@ -59,6 +66,8 @@ export function App({ callEnabled }: { callEnabled: boolean }) {
   }
 
   useLayoutEffect(() => {
+    // Returning to an existing result shouldn't move the buttons under a tap.
+    document.querySelector("main .panel")?.getAnimations().forEach((animation) => animation.finish());
     window.scrollTo({ top: scroll.current[tab], behavior: "instant" });
   }, [tab]);
 

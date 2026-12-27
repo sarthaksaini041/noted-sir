@@ -376,13 +376,7 @@ export function Say({ level, replyingTo, onForget, onDraftChange, onScene, onLay
     return (
       <div className="served" inert={practising}>
         <div className="hole" data-stage-hole={practising ? undefined : ""} />
-        <div
-          className="panel rant-result"
-          onAnimationEnd={(e) => {
-            // Switching back from Decode should reveal the existing message immediately.
-            if (e.target === e.currentTarget) e.currentTarget.style.animation = "none";
-          }}
-        >
+        <div className="panel rant-result">
           <h1 ref={heading} tabIndex={-1} className="sr">
             Your message is ready
           </h1>
