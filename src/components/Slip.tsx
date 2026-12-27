@@ -110,6 +110,8 @@ export function Slip({ rant, result, recipient, recipientLabel, onScene, onPract
   const shown = message ?? spoken;
   const waiting = !message;
   const empty = waiting || !shown.text.trim();
+  // Size once for all three tones so a warning never displaces Copy.
+  const needsReview = Object.values(result.drafts).some((draft) => draft.invented > 0.75);
   const added = shown.invented > 0.75;
   const changed = shown.same < 0.5;
   const check = changed ? "Meaning may have changed" : added ? "Check for added details" : shown.back ? "Check translation" : "";
@@ -303,7 +305,7 @@ export function Slip({ rant, result, recipient, recipientLabel, onScene, onPract
 
   return (
     <section className="slip" aria-label="Your message" aria-busy={waiting}>
-      <div className="paper" data-copied={copied}>
+      <div className="paper" data-copied={copied} data-review={needsReview}>
         <label className="edit-message" htmlFor="message">
           <span className="sr">Edit message to {recipientLabel}</span>
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">

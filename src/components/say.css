@@ -66,10 +66,12 @@
 .slip, .serious { max-width: 41rem; margin-inline: auto; }
 .paper {
   --inset: clamp(1.1rem, 2vw, 1.8rem);
+  --message-height: 2.5em;
   position: relative; padding: var(--inset); background: white;
   box-shadow: 0 3px 1px #15295a1a, 0 10px 20px -10px #0a286c38;
   margin-bottom: clamp(1.4rem, 4dvh, 2.5rem);
 }
+.paper[data-review="true"] { --message-height: 3.75em; }
 .paper::after {
   content: ""; position: absolute; inset: calc(100% - 1px) 0 auto; height: 8px;
   background: linear-gradient(135deg, #fff 50%, transparent 51%) 0 0 / 16px 8px, linear-gradient(-135deg, #fff 50%, transparent 51%) 0 0 / 16px 8px;
@@ -80,9 +82,9 @@
 }
 .paper textarea {
   width: calc(100% - 2.2rem); background: none; padding: 0; font-size: clamp(1.35rem, 2vw, 1.85rem); line-height: 1.25; font-weight: 600;
-  letter-spacing: -0.02em; height: calc(3.75em + 2.75rem); resize: none; scrollbar-width: thin;
+  letter-spacing: -0.02em; height: calc(var(--message-height) + 2.75rem); resize: none; scrollbar-width: thin;
 }
-.paper:has(.check) textarea { height: 3.75em; margin-bottom: 0; }
+.paper:has(.check) textarea { height: var(--message-height); margin-bottom: 0; }
 .slip .check { margin: 0 0 .8rem; font-size: 1rem; }
 .slip .check summary { padding-block: 0; line-height: 2.75rem; }
 .check p { color: var(--ink); font-weight: 500; }
