@@ -7,7 +7,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 /** `mood` runs from 1, the beast in charge, to -1, the balloon in charge. At 0 both heads talk. */
-export type Pose = { mood: number; yell: number; talk: number; time: number; still?: boolean; opening?: boolean; look: [number, number]; flip: boolean; turn?: number };
+export type Pose = { mood: number; yell: number; talk: number; time: number; still?: boolean; resting?: boolean; opening?: boolean; look: [number, number]; flip: boolean; turn?: number };
 
 /** What the camera sees, in model units: the counter's edge, the height above it, and what hangs below it. */
 const FRAME = { edge: -1.57, above: 3.55, below: 0.355, width: 4.05, distance: 9.4 };
@@ -134,7 +134,10 @@ class Acting {
 
   private direct(p: Pose, snap: boolean, still: boolean) {
     const heat = this.heat ?? clamp((p.mood + 1) / 2);
-    const act = this.poked < .83 ? "startled" : this.cue;
+    // Let the springs arrive at the open-eyed resting pose before the clock
+    // stops. Reduced motion alone uses an immediate snap.
+    if (p.resting) still = true;
+    const act = p.resting ? "idle" : this.poked < .83 ? "startled" : this.cue;
     const t = still ? STILL[act] : act === "startled" ? this.poked : this.elapsed;
     const level = still ? .72 : clamp(p.yell);
     const x = still ? 0 : p.look[0] * (p.flip ? -1 : 1), y = still ? 0 : p.look[1];

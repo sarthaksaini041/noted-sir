@@ -72,10 +72,10 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   cast.append(actor);
   const still = matchMedia("(prefers-reduced-motion: reduce)");
   let acting: Act | undefined;
-  let posed: Act | undefined;
   let intensity = -1;
   let frame = 0, before = 0, time = 0, activeUntil = 0;
-  let stopped = false, awake = false;
+  let poseTime = 0, nextPose = 0, sleepAt = performance.now() + 90_000;
+  let stopped = false, awake = false, onScreen = true, recording = false;
   let intro = !still.matches;
   let target: Shot;
   let shown: Shot | undefined;
@@ -92,12 +92,11 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   let quality = ceiling;
   let samples = 0, missed = 0, smooth = 0;
   let redraw = true;
-  let poseFrame = 0, mirrored = false;
   let lag = 0;
   let lastTransform = "", lastLip = "";
   const eyes = { x: 0, y: 0, toX: 0, toY: 0 };
   const request = () => {
-    if (!frame && !stopped && !document.hidden) frame = requestAnimationFrame(tick);
+    if (!frame && !stopped && onScreen && !document.hidden) frame = requestAnimationFrame(tick);
   };
   // Keep only scene time. A sleeping tab must not skip the start of the next gesture.
   const wake = () => {
@@ -115,11 +114,19 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     age = 2.5;
     request();
   };
-  const watch = (e: PointerEvent) => {
-    if (e.movementX || e.movementY) skip();
-    if (!seat || still.matches) return;
+  const input = () => {
+    const now = performance.now();
+    const asleep = now >= sleepAt;
+    sleepAt = now + 90_000;
+    skip();
+    if (still.matches) return;
     activeUntil = Math.max(activeUntil, time + .6);
-    request();
+    if (asleep && target) update(target, true);
+    else request();
+  };
+  const watch = (e: PointerEvent) => {
+    if (!seat || still.matches) return;
+    input();
     eyes.toX = 2 * clamp(.5 + (e.clientX - center) / seat.width) - 1;
     eyes.toY = 2 * clamp(.5 + (counter - height * .55 - e.clientY) / height) - 1;
   };
@@ -161,8 +168,13 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     if (still.matches || next.flip || previous?.call || next.flip !== previous?.flip || !next.served) transfer = undefined;
     else if (!previous.served && shown) transfer = { from: edge, started: time, center, counter, height };
     if (document.hidden) return;
+    // An automatic example only needs one paint when its new lettering is ready.
+    const example = !force && next.sent !== undefined && previous?.sent !== undefined &&
+      next.flip === previous.flip && next.text !== previous.text;
+    if (example && (!onScreen || performance.now() >= sleepAt - 1000)) return;
+    recording = !!document.querySelector('[data-phase="recording"]');
     direct();
-    wake();
+    if (!example) wake();
     const place = arrange(root, hole, next.sent !== undefined, next.served);
     const resized = !seat || seat.width !== place.width || seat.height !== place.height ||
       seat.screenW !== place.screenW || seat.screenH !== place.screenH;
@@ -195,20 +207,55 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       if (id !== pending && !(live && !target.served && target.sent === undefined &&
         target.flip === next.flip && target.call === next.call && target.text.startsWith(next.text))) return;
       ready = { tiles, shot: next };
-      wake();
+      if (example) request();
+      else wake();
     }, () => { if (!stopped) fail(); });
+  }
+
+  function drawActor(pivot: number, chew: number, reduced: boolean, resting = false) {
+    const voice = reduced ? .55 : babble(poseTime);
+    if (redraw) creature.resize(Math.round(seat.width * quality), Math.round(seat.height * quality));
+    const drawn = creature.draw({
+      mood: Math.max(-1.1, Math.min(1.1, swing)),
+      yell: target.call ? volume : Math.min(1, Math.max(volume * 1.15, voice * .82, chew)),
+      talk: target.call ? 0 : Math.max(voice, chew), time: poseTime,
+      look: [eyes.x, eyes.y], flip: pivot >= .5, turn: pivot, still: reduced, opening: intro, resting,
+    });
+    redraw = false;
+    if (drawn && !awake) {
+      awake = true;
+      actor.dataset.awake = "";
+      inView.observe(actor);
+    }
   }
 
   function tick(now: number) {
     frame = 0;
-    if (stopped || document.hidden || !seat) return;
+    if (stopped || document.hidden || !onScreen || !seat) return;
+    const reduced = still.matches;
+    const live = target.call || recording || acting === "chew" || acting === "listen";
+    const idle = !reduced && !live && !intro && !transfer && !ready && time >= activeUntil;
+    if (idle && now + 1 < nextPose) return request();
     const elapsed = before ? Math.max(0, now - before) : 0;
     const dt = Math.min(elapsed, 64) * .001;
     before = now;
+    // Advance the same pose clock at both rates. Leave room time frozen while
+    // its canvas rests, so the lettering resumes exactly where it stopped.
+    poseTime += dt;
+    if (idle) {
+      if (!awake || now >= sleepAt) {
+        before = nextPose = 0;
+        return;
+      }
+      const interval = 1000 / 30;
+      nextPose = Math.max(now, (nextPose || now) + interval);
+      drawActor(Number(target.flip), 0, false, now >= sleepAt - 1000);
+      request();
+      return;
+    }
     time += dt;
-    const reduced = still.matches;
     const ease = (rate: number) => reduced ? 1 : 1 - Math.exp(-rate * dt);
-    if (awake && elapsed > 0 && !reduced) {
+    if (awake && !nextPose && elapsed > 0 && !reduced) {
       // One late task shouldn't soften the picture. Count dropped frames across
       // short windows and recover more slowly, so the backing buffers don't flap.
       lag = Math.max(lag - 1, elapsed > 85 ? 12 : 0);
@@ -225,6 +272,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
         }
       }
     }
+    nextPose = 0;
     if (reduced) {
       skip();
       transfer = undefined;
@@ -289,23 +337,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     eyes.y = mix(eyes.y, reduced ? 0 : eyes.toY, follow);
     volume = mix(volume, reduced ? 0 : clamp(level.current), ease(18));
     const look: [number, number] = [eyes.x, eyes.y];
-    const voice = reduced ? .55 : babble(beat);
-    // On software renderers, give the lettering its own frames between costly poses.
-    const animate = quality > floor || !lag || reduced || redraw || !awake || mirrored !== (pivot >= .5) || !!transfer;
-    mirrored = pivot >= .5;
-    if (redraw) creature.resize(Math.round(seat.width * quality), Math.round(seat.height * quality));
-    const drawn = (animate || posed !== acting || ++poseFrame % 3 === 0) && creature.draw({
-      mood: Math.max(-1.1, Math.min(1.1, swing)),
-      yell: target.call ? volume : Math.min(1, Math.max(volume * 1.15, voice * .82, chew)),
-      talk: target.call ? 0 : Math.max(voice, chew), time: beat, look, flip: mirrored, turn: pivot,
-      still: reduced, opening: intro,
-    });
-    if (drawn) posed = acting;
-    redraw = false;
-    if (drawn && !awake) {
-      awake = true;
-      actor.dataset.awake = "";
-    }
+    drawActor(pivot, chew, reduced);
     const scale = height / seat.height;
     const sx = scale * (1 + .054 * chew);
     const sy = scale * (1 - .055 * chew);
@@ -342,14 +374,8 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     const style = document.documentElement.style;
     if (style.getPropertyValue("--room") !== room) style.setProperty("--room", room);
 
-    // Recording and calls can change level without a React update. Everything
-    // else can keep the last composited frame until the next cue or pointer.
-    if (!reduced && (intro || transfer || time < activeUntil || target.call ||
-        acting === "chew" || acting === "listen" || (acting === "rage" && document.querySelector('[data-phase="recording"]')))) {
-      request();
-    } else {
-      before = 0;
-    }
+    if (reduced) before = 0;
+    else request();
   }
 
   const observer = new ResizeObserver(() => {
@@ -358,12 +384,18 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   observer.observe(root);
   const visibility = () => {
     cancelAnimationFrame(frame);
-    frame = before = samples = missed = smooth = 0;
-    if (!document.hidden && target) update(target, true);
+    frame = before = nextPose = samples = missed = smooth = 0;
+    if (onScreen && !document.hidden && target) update(target, true);
   };
+  const inView = new IntersectionObserver((entries) => {
+    const visible = entries[entries.length - 1].isIntersecting;
+    if (onScreen === visible) return;
+    onScreen = visible;
+    visibility();
+  });
   document.addEventListener("visibilitychange", visibility);
   still.addEventListener("change", wake);
-  for (const event of skipEvents) addEventListener(event, skip, { capture: true, passive: true });
+  for (const event of skipEvents) addEventListener(event, input, { capture: true, passive: true });
   addEventListener("pointermove", watch, { passive: true });
   canvas.addEventListener("webglcontextlost", fail);
   body.addEventListener("webglcontextlost", fail);
@@ -373,9 +405,10 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       stopped = true;
       cancelAnimationFrame(frame);
       observer.disconnect();
+      inView.disconnect();
       document.removeEventListener("visibilitychange", visibility);
       still.removeEventListener("change", wake);
-      for (const event of skipEvents) removeEventListener(event, skip, true);
+      for (const event of skipEvents) removeEventListener(event, input, true);
       removeEventListener("pointermove", watch);
       canvas.removeEventListener("webglcontextlost", fail);
       body.removeEventListener("webglcontextlost", fail);
