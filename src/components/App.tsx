@@ -18,6 +18,7 @@ export function App({ callEnabled }: { callEnabled: boolean }) {
   const layout = practice ? callLayout : tab === "say" ? sayLayout : decodeLayout;
   const scroll = useRef({ say: 0, decode: 0 });
   const [draft, setDraft] = useState(0);
+  const [hasDraft, setHasDraft] = useState(false);
   const [replyingTo, setReplyingTo] = useState("");
   const level = useRef(0);
   const forget = useCallback(() => setReplyingTo(""), []);
@@ -44,6 +45,17 @@ export function App({ callEnabled }: { callEnabled: boolean }) {
     setCallScene(null);
     scroll.current[tab] = practice ? returnTo.current?.top ?? 0 : window.scrollY;
     setTab(to);
+  }
+
+  function reply(message: string) {
+    if (replyingTo !== message) {
+      if (hasDraft && !window.confirm("Replace your current rant and its edits with a new reply?")) return;
+      scroll.current.say = 0;
+      setDraft((id) => id + 1);
+      setSayLayout("open");
+      setReplyingTo(message);
+    }
+    turn("say");
   }
 
   useLayoutEffect(() => {
@@ -103,23 +115,14 @@ export function App({ callEnabled }: { callEnabled: boolean }) {
                   level={level}
                   replyingTo={replyingTo}
                   onForget={forget}
+                  onDraftChange={setHasDraft}
                   onScene={setScene}
                   onLayout={setSayLayout}
                   practising={!!practice}
                   onPractice={callEnabled ? openCall : undefined}
                 />
               ) : (
-                <Decode
-                  onScene={setDecodeScene}
-                  onLayout={setDecodeLayout}
-                  onReply={(message) => {
-                    scroll.current.say = 0;
-                    setDraft((id) => id + 1);
-                    setSayLayout("open");
-                    setReplyingTo(message);
-                    turn("say");
-                  }}
-                />
+                <Decode onScene={setDecodeScene} onLayout={setDecodeLayout} onReply={reply} />
               )}
             </Activity>
           ))}

@@ -46,6 +46,7 @@ type Props = {
   level: RefObject<number>;
   replyingTo: string;
   onForget: () => void;
+  onDraftChange: (hasDraft: boolean) => void;
   onScene: (scene: Scene) => void;
   onLayout: (layout: string) => void;
   practising: boolean;
@@ -116,7 +117,7 @@ function Chewing({ cancel }: { cancel: () => void }) {
   );
 }
 
-export function Say({ level, replyingTo, onForget, onScene, onLayout, practising, onPractice }: Props) {
+export function Say({ level, replyingTo, onForget, onDraftChange, onScene, onLayout, practising, onPractice }: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [who, setWho] = useState("my boss");
   const [other, setOther] = useState("");
@@ -136,7 +137,9 @@ export function Say({ level, replyingTo, onForget, onScene, onLayout, practising
   const example = useRef(0);
   const previousPhase = useRef(phase);
   const recipient = who === "other" ? other.trim() || "someone I know" : who;
+  const hasDraft = !!(typed.trim() || other.trim());
 
+  useLayoutEffect(() => onDraftChange(hasDraft), [hasDraft, onDraftChange]);
   useLayoutEffect(() => onLayout(phase === "served" ? "served" : "open"), [onLayout, phase]);
   useLayoutEffect(() => {
     // Returning from Decode must never restart an interrupted recording.
