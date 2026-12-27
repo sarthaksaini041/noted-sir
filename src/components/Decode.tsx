@@ -275,12 +275,11 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
       <div className="served decode">
         <div className="hole" data-stage-hole />
         <article className="panel decode-answer">
-          <blockquote ref={quote} tabIndex={answer.message.length > 160 ? 0 : undefined}>“{quoted(answer)}”</blockquote>
-          <p className="decode-mood">{MOODS[answer.mood] ?? answer.mood}</p>
           <h1 ref={heading} tabIndex={-1}>
-            <span className="sr">{answer.headline} </span>{answer.meaning}
+            {answer.meaning}<span className="sr"> {answer.headline}</span>
           </h1>
           <dl>
+            <dt>Tone</dt><dd>{MOODS[answer.mood] ?? answer.mood}</dd>
             {answer.wants && <>
               <dt>{answer.needsReply < 0.35 ? "Optional" : "Next"}</dt>
               <dd>{answer.wants}</dd>
@@ -289,13 +288,14 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
           </dl>
           {note && <p className="small">{note}</p>}
           {error && <p className="problem" role="alert">{error}</p>}
+          <button className="button" onClick={() => onReply(answer.message)}>Write a reply</button>
           <div className="row">
-            <button className="button" onClick={() => onReply(answer.message)}>Rant back</button>
             <button className="text-button" disabled={sharing} onClick={() => picture(answer)}>
               {sharing ? "Making picture…" : "Share picture"}
             </button>
             <button className="text-button" onClick={reset}>Decode another</button>
           </div>
+          <blockquote ref={quote} tabIndex={answer.message.length > 160 ? 0 : undefined}>“{quoted(answer)}”</blockquote>
         </article>
       </div>
     );
