@@ -74,7 +74,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   let acting: Act | undefined;
   let posed: Act | undefined;
   let intensity = -1;
-  let frame = 0, before = 0, time = 0;
+  let frame = 0, before = 0, time = 0, activeUntil = 0;
   let stopped = false, awake = false;
   let intro = !still.matches;
   let target: Shot;
@@ -87,7 +87,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   let transfer: { from: number; started: number; center: number; counter: number; height: number } | undefined;
   let turn = 0, edge = intro ? 1.23 : .5, swing = 0, speed = 0, volume = 0;
   let center = 0, counter = 0, height = 0;
-  const ceiling = Math.min(devicePixelRatio, 1.75);
+  const ceiling = Math.min(devicePixelRatio, matchMedia("(max-width: 700px)").matches ? 1.35 : 1.75);
   const floor = Math.min(ceiling, .65);
   let quality = ceiling;
   let samples = 0, missed = 0, smooth = 0;
@@ -99,10 +99,15 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   const request = () => {
     if (!frame && !stopped && !document.hidden) frame = requestAnimationFrame(tick);
   };
-  const creature = new Actor(body, request);
+  // Keep only scene time. A sleeping tab must not skip the start of the next gesture.
+  const wake = () => {
+    activeUntil = Math.max(activeUntil, time + 1.6);
+    request();
+  };
+  const creature = new Actor(body, wake);
   actor.onclick = () => {
     creature.poke();
-    request();
+    wake();
   };
   const skip = () => {
     if (!intro) return;
@@ -115,20 +120,22 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   const watch = (e: PointerEvent) => {
     if (e.movementX || e.movementY) skip();
     if (!seat || still.matches) return;
+    activeUntil = Math.max(activeUntil, time + .6);
+    request();
     eyes.toX = 2 * clamp(.5 + (e.clientX - center) / seat.width) - 1;
     eyes.toY = 2 * clamp(.5 + (counter - height * .55 - e.clientY) / height) - 1;
   };
   const fit = () => {
     // Keep a native pixel for each letter on small screens, even if the model needs a softer render.
-    const detail = Math.min(1.4, Math.max(seat.screenW < 700 ? 1 : .85, quality));
+    const detail = Math.min(seat.screenW < 700 ? 1.2 : 1.4, Math.max(seat.screenW < 700 ? 1 : .85, quality));
     renderer.resize(Math.round(seat.screenW * detail), Math.round(seat.screenH * detail));
     redraw = true;
   };
 
   // Cue the actor on entry, even when two scene changes land between paints.
   // Repeat sustained actions only to update their heat, never to restart a gesture.
-  function direct(now: number) {
-    const hand = transfer ? (now - transfer.started) / 1000 : Infinity;
+  function direct() {
+    const hand = transfer ? time - transfer.started : Infinity;
     const cue = hand < .6 && target.act !== "smug" ? "swallow" : target.act ?? "idle";
     const changed = cue !== acting;
     const sustained = cue === "rage" || cue === "chew" || cue === "onCall";
@@ -154,10 +161,10 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     }
     if (next.flip || next.served || next.sent === undefined || (previous && next.text !== previous.text)) skip();
     if (still.matches || next.flip || previous?.call || next.flip !== previous?.flip || !next.served) transfer = undefined;
-    else if (!previous.served && shown) transfer = { from: edge, started: performance.now(), center, counter, height };
+    else if (!previous.served && shown) transfer = { from: edge, started: time, center, counter, height };
     if (document.hidden) return;
-    direct(performance.now());
-    request();
+    direct();
+    wake();
     const place = arrange(root, hole, next.sent !== undefined, next.served);
     const resized = !seat || seat.width !== place.width || seat.height !== place.height ||
       seat.screenW !== place.screenW || seat.screenH !== place.screenH;
@@ -179,7 +186,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     // Match live letter tiles to the actual drawing buffer. Avoid computing
     // a supersampled version of a syllable that will be gone on the next key.
     const live = !next.served && next.sent === undefined;
-    const detail = live ? Math.min(1700, Math.max(1200, seat.screenW)) : seat.screenW < 700 ? 1536 : 1700;
+    const detail = live ? Math.min(1700, Math.max(900, seat.screenW, seat.screenH)) : seat.screenW < 700 ? 1536 : 1700;
     void renderer.sculpt(parts, detail, next.served && !next.flip).then((tiles) => {
       if (stopped || !tiles.length) return;
       // Show a completed prefix while a longer one is in progress. Otherwise
@@ -187,7 +194,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       if (id !== pending && !(live && !target.served && target.sent === undefined &&
         target.flip === next.flip && target.call === next.call && target.text.startsWith(next.text))) return;
       ready = { tiles, shot: next };
-      request();
+      wake();
     }, () => { if (!stopped) fail(); });
   }
 
@@ -228,7 +235,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     const pivot = step(turn, 0, .82);
     const flip = yaw >= .5;
     // Time the gulp from the arrival of the answer, independently of the previous frame.
-    const hand = direct(performance.now());
+    const hand = direct();
     const taking = hand < .32;
     if (ready && target.flip === flip && !taking) {
       // Keep the baseline steady while the user types or backspaces.
@@ -346,7 +353,14 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     const style = document.documentElement.style;
     if (style.getPropertyValue("--room") !== room) style.setProperty("--room", room);
 
-    if (!reduced) request();
+    // Recording and calls can change level without a React update. Everything
+    // else can keep the last composited frame until the next cue or pointer.
+    if (!reduced && (intro || transfer || time < activeUntil || target.call ||
+        acting === "chew" || acting === "listen" || (acting === "rage" && document.querySelector('[data-phase="recording"]')))) {
+      request();
+    } else {
+      before = 0;
+    }
   }
 
   const observer = new ResizeObserver(() => {
@@ -356,13 +370,14 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
   const visibility = () => {
     cancelAnimationFrame(frame);
     frame = before = samples = missed = smooth = 0;
-    if (!document.hidden && target) update(target, !shown || shown.text !== target.text || shown.sent !== target.sent);
+    if (!document.hidden && target) update(target, true);
   };
   document.addEventListener("visibilitychange", visibility);
-  still.addEventListener("change", request);
+  still.addEventListener("change", wake);
   for (const event of skipEvents) addEventListener(event, skip, { capture: true, passive: true });
   addEventListener("pointermove", watch, { passive: true });
   canvas.addEventListener("webglcontextlost", fail);
+  body.addEventListener("webglcontextlost", fail);
   return {
     update,
     dispose() {
@@ -370,10 +385,11 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
       cancelAnimationFrame(frame);
       observer.disconnect();
       document.removeEventListener("visibilitychange", visibility);
-      still.removeEventListener("change", request);
+      still.removeEventListener("change", wake);
       for (const event of skipEvents) removeEventListener(event, skip, true);
       removeEventListener("pointermove", watch);
       canvas.removeEventListener("webglcontextlost", fail);
+      body.removeEventListener("webglcontextlost", fail);
       renderer.dispose();
       creature.dispose();
       canvas.remove();
