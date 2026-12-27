@@ -70,6 +70,10 @@ function ToneSwitch({ tone, choose }: { tone: Tone; choose: (tone: Tone) => void
   );
 }
 
+function revealFeedback(element: HTMLParagraphElement | null) {
+  element?.scrollIntoView({ block: "nearest" });
+}
+
 function silence(sound: HTMLAudioElement | null) {
   if (!sound) return;
   sound.pause();
@@ -98,7 +102,6 @@ export function Slip({ rant, result, recipient, recipientLabel, onScene, onPract
   const [translationError, setTranslationError] = useState("");
   const ticket = useRef(0);
   const clipboard = useRef(0);
-  const feedback = useRef<HTMLParagraphElement>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
 
   const key = lang === "spoken" ? `${tone}:spoken` : `${tone}:${lang}:${gender}`;
@@ -117,10 +120,6 @@ export function Slip({ rant, result, recipient, recipientLabel, onScene, onPract
   useLayoutEffect(() => {
     if (editor.current) editor.current.scrollTop = 0;
   }, [key, waiting]);
-
-  useLayoutEffect(() => {
-    feedback.current?.scrollIntoView({ block: "nearest" });
-  }, [reply, error, translationError, blocked]);
 
   // Typing should not redraw the lettering on every key.
   useEffect(() => {
@@ -239,6 +238,15 @@ export function Slip({ rant, result, recipient, recipientLabel, onScene, onPract
     }
   }
 
+  // Closing the tools or starting practice must silence even a pending preview.
+  function stopPreview() {
+    ticket.current++;
+    silence(audio.current);
+    audio.current = null;
+    setPlaying("");
+    setBusy("");
+  }
+
   function play(clip: File | null) {
     const name = clip ? "mine" : "speak";
     silence(audio.current);
@@ -330,7 +338,7 @@ export function Slip({ rant, result, recipient, recipientLabel, onScene, onPract
             {copied ? <path d="M3 12l6 6L21 5" /> : <path d="M8 8h13v13H8zM3 16V3h13" />}
           </svg>
         </button>
-        {blocked && <p ref={feedback} className="careful" role="alert">Copy blocked. Use Copy on the selected text.</p>}
+        {blocked && <p ref={revealFeedback} className="careful" role="alert">Copy blocked. Use Copy on the selected text.</p>}
       </div>
 
       <ToneSwitch tone={tone} choose={(next) => {
@@ -371,12 +379,12 @@ export function Slip({ rant, result, recipient, recipientLabel, onScene, onPract
           </select>
         )}
       </div>
-      {translationError && <p ref={feedback} className="problem" role="alert">{translationError} Showing the original.</p>}
+      {translationError && <p ref={revealFeedback} className="problem" role="alert">{translationError} Showing the original.</p>}
 
       <div className="tools">
         <details className="more" onToggle={(e) => {
           if (e.currentTarget.open) e.currentTarget.scrollIntoView({ block: "nearest" });
-          else if (playing) play(playing === "mine" ? voice : null);
+          else stopPreview();
         }}>
           <summary className="more-toggle">{onPractice ? "Share, practise & more" : "Share, listen & more"}</summary>
           <div className="row">
@@ -396,7 +404,7 @@ export function Slip({ rant, result, recipient, recipientLabel, onScene, onPract
             >
               Email
             </a>
-            <button className="text-button" disabled={!!busy || empty} onClick={picture}>
+            <button className="text-button" disabled={empty} aria-disabled={!!busy || empty} onClick={picture}>
               {busy === "picture" ? "Making picture…" : "Save before and after"}
             </button>
             <button className="text-button" onClick={() => followUp(recipientLabel)}>
@@ -410,51 +418,46 @@ export function Slip({ rant, result, recipient, recipientLabel, onScene, onPract
                 className="text-button"
                 disabled={empty}
                 onClick={() => {
-                  // A delayed voice preview must not play into the live microphone.
-                  ticket.current++;
-                  silence(audio.current);
-                  audio.current = null;
-                  setPlaying("");
-                  setBusy("");
+                  stopPreview();
                   onPractice({ recipient, message: shown.text, lang: lang === "spoken" ? result.lang : lang });
                 }}
               >
                 Practise the call
               </button>
             )}
-            <button className="text-button" disabled={!!busy || empty} onClick={() => play(null)}>
+            <button className="text-button" disabled={empty} aria-disabled={!!busy || empty} onClick={() => !busy && play(null)}>
               {busy === "speak" ? "Warming up…" : playing === "speak" ? "Stop audio" : "Hear it"}
             </button>
             <button
               className="text-button"
-              disabled={!!busy || empty}
-              onClick={() => (voice ? play(voice) : setBooth(true))}
+              disabled={empty} aria-disabled={!!busy || empty}
+              onClick={() => !busy && (voice ? play(voice) : setBooth(true))}
             >
               {busy === "mine" ? "Clearing your throat…" : playing === "mine" ? "Stop my voice" : "In my voice"}
             </button>
             <button
               className="text-button"
-              disabled={!!busy || empty}
-              onClick={() =>
-                reply
-                  ? setReply(null)
-                  : run("reply", async (active) => {
-                      const r = await request<{ reply: string }>("reply", { recipient, message: shown.text });
-                      if (active()) setReply({ to: shown.text, text: r.reply });
-                    })
-              }
+              disabled={empty} aria-disabled={!!busy || empty}
+              onClick={() => {
+                if (busy) return;
+                if (reply) return setReply(null);
+                void run("reply", async (active) => {
+                  const r = await request<{ reply: string }>("reply", { recipient, message: shown.text });
+                  if (active()) setReply({ to: shown.text, text: r.reply });
+                });
+              }}
             >
               {busy === "reply" ? "They’re typing…" : reply ? "Hide reply" : "What might they say?"}
             </button>
           </div>
 
           {reply && reply.to === shown.text && (
-            <p ref={feedback} className="reply" role="status">
+            <p ref={revealFeedback} className="reply" role="status">
               <b>They might say</b> “{reply.text}”
             </p>
           )}
 
-          {error && <p ref={feedback} className="problem" role="alert">{error}</p>}
+          {error && <p ref={revealFeedback} className="problem" role="alert">{error}</p>}
           <button className="text-button" onClick={() => onBack(false)}>Edit rant</button>
         </details>
         <button className="text-button new-rant" onClick={() => onBack(true)}>New rant</button>

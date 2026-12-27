@@ -69,7 +69,10 @@ export function VoiceBooth({ onVoice, onClose }: { onVoice: (clip: File) => void
     setBusy("Getting your voice…");
     try {
       const { clips } = await toClips(await current.stop(), MAX, 1, 24_000);
-      if (!controller.signal.aborted) onVoice(clips[0]);
+      if (!controller.signal.aborted) {
+        dialog.current?.close();
+        onVoice(clips[0]);
+      }
     } catch {
       if (controller.signal.aborted) return;
       session.current = null;
@@ -89,7 +92,7 @@ export function VoiceBooth({ onVoice, onClose }: { onVoice: (clip: File) => void
       aria-labelledby="booth-title"
     >
       <h2 id="booth-title">Lend me your voice</h2>
-      <p>Read this aloud, the way you talk on a good day:</p>
+      <p>Read this aloud the way you talk on a good day.</p>
       <blockquote>
         This is my own voice, and I agree to let Noted, Sir use it to read my messages. Today I am calm. I am polite.
         And I am definitely not angry at anyone.
@@ -100,15 +103,17 @@ export function VoiceBooth({ onVoice, onClose }: { onVoice: (clip: File) => void
         </p>
       )}
       <div className="row">
-        {seconds === null ? (
-          <button className="button" onClick={begin} disabled={!!busy}>
-            {busy || "Start reading"}
-          </button>
-        ) : (
-          <button className="button" onClick={finish} disabled={seconds < MIN}>
-            {seconds < MIN ? `Keep going, ${MIN - seconds} s more` : "Done"}
-          </button>
-        )}
+        <button
+          className="button"
+          aria-disabled={!!busy || (seconds !== null && seconds < MIN)}
+          onClick={() => {
+            if (busy) return;
+            if (seconds === null) void begin();
+            else if (seconds >= MIN) void finish();
+          }}
+        >
+          {busy || (seconds === null ? "Start reading" : seconds < MIN ? `Keep going · ${MIN - seconds}s` : "Done")}
+        </button>
         <button
           className="text-button"
           onClick={() => {
