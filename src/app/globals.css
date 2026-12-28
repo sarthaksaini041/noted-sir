@@ -3,7 +3,7 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 :root {
-  --ink: #0b0305; --fire: #ff290a; --sky: #1f6bff;
+  --ink: #0b0305; --fire: #ff301c; --sky: #1543d5;
   --side: clamp(1.1rem, 3vw, 2.6rem);
   color-scheme: light;
 }
@@ -28,6 +28,11 @@ h1:focus-visible { outline: none; }
 
 /* The counter scrolls with the cast. A tall result keeps its stage beside the panel. */
 .stage, .cast { position: absolute; inset: 0; height: 100dvh; z-index: -1; pointer-events: none; overflow: clip; }
+/* The opening pose and the static room share the same shaded ceiling. */
+.stage { --ceiling: linear-gradient(#11002c75 2rem, transparent 8rem); }
+.stage:not([data-ready]) {
+  background: var(--ceiling), radial-gradient(ellipse at 50% 42%, #ff6916, transparent 55%), var(--fire);
+}
 .stage canvas { display: block; width: 100%; height: 100%; visibility: hidden; }
 .stage[data-ready] canvas { visibility: visible; }
 .counter-edge { position: absolute; inset: 0; background: white; transform: translateY(100%); }
@@ -42,14 +47,19 @@ h1:focus-visible { outline: none; }
 .creature[data-awake] { visibility: visible; }
 .stage-plain {
   --left: var(--fire); --right: var(--sky);
-  position: absolute; inset: 0; background: var(--left); color: var(--ink);
+  --wall: var(--left);
+  position: absolute; inset: 0; color: var(--ink);
+  background: var(--ceiling), var(--wall);
   text-align: center; font: 800 1rem/1.15 var(--angry);
 }
-.stage-plain > div { position: absolute; container-type: size; display: grid; align-items: center; }
+.stage-plain > div {
+  position: absolute; container-type: size; display: grid; align-items: center;
+  background: radial-gradient(ellipse 57% 69%, #ffffff17, transparent 64%, #17002417 66%, transparent 79%);
+}
 .stage-plain p { padding: 0 6%; font-size: min(9cqw, 15cqh, 5.7rem); overflow-wrap: anywhere; text-wrap: balance; }
 .stage-plain[data-hot="false"] { --left: var(--sky); --right: var(--fire); }
 .stage-plain[data-split="true"] {
-  background: linear-gradient(to right, var(--left) 50%, var(--right) 50%);
+  --wall: linear-gradient(to right, var(--left) 50%, var(--right) 50%);
 }
 .stage-plain[data-split="true"] > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .stage-plain[data-split="true"] p { font-size: min(6.4cqw, 14cqh, 5.7rem); }

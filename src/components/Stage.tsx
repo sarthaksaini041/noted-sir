@@ -39,7 +39,7 @@ function arrange(root: HTMLElement, hole: Element, split: boolean, served: boole
   const width = Math.min(w, above * 1.42);
   const center = x + w * (split || !wide ? .5 : .745);
   const counter = y + h;
-  return { words, center, counter, width, height, screenW: all.width, screenH: all.height };
+  return { words, center, counter, width, height, nav: y, screenW: all.width, screenH: all.height };
 }
 
 type Frame = ReturnType<typeof arrange>;
@@ -367,6 +367,7 @@ function play(root: HTMLElement, cast: HTMLElement, level: Props["level"], fail:
     }
     renderer.draw({
       edge, angry: mood === 1 ? heat : .98, calm: mood === -1 ? heat : .03,
+      light: [center / seat.screenW, height / (1.1 * seat.screenH), seat.nav / seat.screenH],
       turn: yaw, view: look, counter: counter / seat.screenH, level: volume, kick, time: beat, words,
     });
     if (!root.hasAttribute("data-ready")) root.dataset.ready = "";

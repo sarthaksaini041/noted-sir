@@ -11,11 +11,19 @@ void main() {
 export const FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D sheet;
-uniform vec3 room, view;
+uniform vec3 room, view, light;
 uniform vec2 turn, em;
 uniform float time, level, kick, material, counter;
 in vec2 uv;
 out vec4 colour;
+
+// A lit bevel and a broader shadow on the far side of each wave.
+float ridge(float d) {
+  float crest = max(0., 1. - 12. * abs(d));
+  float rim = max(0., 1. - 110. * abs(d + .004));
+  float shadow = clamp((d + .002) * 90., 0., 1.) * (1. - smoothstep(.009, .15, d));
+  return .3 * crest + .24 * rim - .64 * shadow;
+}
 
 vec3 wall() {
   // Turn around the centre of the counter. At a quarter turn the divide is out of view.
@@ -27,23 +35,47 @@ vec3 wall() {
   split += (.009 + level * .024) * wave + .012 * view.x;
   split += (room.x - .5) * (.69 * arc * arc - .14) + kick * (.32 - 1.8 * arc * arc);
   float aa = max(fwidth(split), .0001);
-  vec2 q = (p + .024 * view.xy) * vec2(view.z, counter) * (1. - .035 * level);
-  q.x += .6 * turn.y;
-  float t = time * (.012 + .013 * room.y);
-  float billow = texture(sheet, q * .29 + vec2(0., t)).r;
-  float haze = texture(sheet, q * .45 + .25 * billow + vec2(.5, t)).r;
-  float d = .55 * billow + .45 * haze;
-  float shade = length(p * vec2(1.32, 1.12)) + .57 * (d - .5) - .1 * level;
-  vec3 fire = mix(vec3(.99,.145,.035), vec3(.46,.004,.012), smoothstep(.31,.93,shade));
-  fire += vec3(.08,.2,.025) * (smoothstep(.47,.79,d) + .44 * level) * (1. - smoothstep(.3,.82,shade));
-  fire *= .8 + .2 * room.y;
-  vec3 sky = mix(vec3(.025,.105,.73), vec3(.115,.46,1.), smoothstep(.04,.96,altitude));
-  float cloud = smoothstep(.76,1.22,altitude + (d - .48) * .88);
-  sky = mix(sky, vec3(.84,.91,1.), .84 * cloud);
-  sky *= 1. - .28 * room.z;
-  // A little contact shadow on the fold where the two surfaces meet.
-  vec3 paint = mix(fire, sky, smoothstep(-aa,aa,split));
-  return paint * (1. - .22 * (1. - smoothstep(.0,.037,abs(split))));
+  float cool = smoothstep(-aa, aa, split);
+
+  // Anchor the sound waves to the heads as they cross the stage. Keep a
+  // common radius on tall phones and wide screens, even as the dock grows.
+  vec2 q = (uv - vec2(light.x, counter)) * vec2(view.z, 1.) / max(.08, light.y);
+  q.y += .49;
+  q += .024 * view.xy + vec2(.15 * turn.y, 0.);
+  q *= 1. - .085 * level - .048 * kick;
+
+  // Fold the angle into octants. The rant cuts sharp teeth into each
+  // wavefront. The reply keeps the same crests, smoothed into circular arcs.
+  vec2 a = abs(q + vec2(-q.y, q.x) * .13);
+  float angle = min(a.x, a.y) / max(.001, max(a.x, a.y));
+  float tooth = abs(fract(2. * angle) - .5) - .25;
+  float radius = length(q);
+  float d = radius + mix(.26 * tooth, .04 * q.x, cool);
+  float relief = ridge(d - .46) + .64 * ridge(d - .64);
+  // Fade the outer crest before it reaches the words stacked above the heads.
+  relief *= smoothstep(-.60, -.43, q.y);
+
+  float air = texture(sheet, q * .32 + vec2(.0, time * .015)).r - .5;
+  float bounce = 1. - smoothstep(.16, .82, radius + .12 * air);
+  float pool = smoothstep(.6, 1.06, altitude);
+  float wash = bounce + .64 * relief + .22 * level + .25 * air;
+  vec3 fire = vec3(.99,.16,.105) + vec3(.09,.27,-.025) * wash;
+  fire += vec3(.26,.07,.055) * relief;
+  fire *= .94 + .06 * room.y - .17 * pool;
+  vec3 sky = vec3(.085,.235,.83) + vec3(-.06,.34,.23) * wash;
+  sky += vec3(.035,.19,.26) * relief + vec3(.11,.23,.14) * pool;
+  sky *= 1. - .22 * room.z;
+  vec3 paint = mix(fire, sky, cool);
+
+  // Keep the navigation in shade and tuck the wall behind the white counter.
+  float fold = 1. - smoothstep(.0, .032, abs(split));
+  float foot = smoothstep(.84, 1.03, altitude);
+  paint *= 1. - .23 * fold - .23 * foot - .26 * p.x * p.x;
+  float top = 1. - smoothstep(.46 * light.z, light.z + .145 * counter, uv.y);
+  paint = mix(paint, mix(vec3(.48,.0,.114), vec3(.014,.026,.39), cool), .78 * top);
+  // Stationary dithering keeps the broad gradients from banding.
+  float grain = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711,.00584))));
+  return paint + (grain - .5) * .023;
 }
 
 vec3 enamel(vec2 slope, float depth) {

@@ -2,11 +2,13 @@ import { letteringFont, stageFonts } from "./fonts";
 import { rasterize, type Box, type Part, type Job } from "./raster";
 import { FRAGMENT, VERTEX } from "./shader";
 
-const UNIFORMS = ["rect", "room", "view", "counter", "turn", "time", "level", "kick", "material", "em"] as const;
+const UNIFORMS = ["rect", "room", "view", "light", "counter", "turn", "time", "level", "kick", "material", "em"] as const;
 export type Motion = { opacity: number; dent: number };
 export type Look = {
   /** 0.5 splits the room, above 1 only anger, below 0 only calm. */
   edge: number; angry: number; calm: number; level: number; time: number;
+  /** Centre of the cast, height above the counter and bottom of the nav in viewport units. */
+  light: [number, number, number];
   turn: number; counter: number; view: [number, number]; kick: number; words: Motion[];
 };
 type Tile = {
@@ -116,7 +118,7 @@ export class Renderer {
     });
   }
 
-  draw({ edge, angry, calm, level, time, turn, counter, view, kick, words }: Look) {
+  draw({ edge, angry, calm, level, time, turn, counter, view, light, kick, words }: Look) {
     const { gl, at, canvas, width, height } = this;
     // Resizing an opaque WebGL buffer clears it to black. Repaint in the same frame,
     // even when a mobile browser changes its toolbar height during the handoff.
@@ -128,6 +130,7 @@ export class Renderer {
     gl.scissor(0, covered, width, height - covered);
     gl.uniform3f(at.room, edge, angry, calm);
     gl.uniform3f(at.view, view[0], view[1], width / height);
+    gl.uniform3f(at.light, ...light);
     const yaw = Math.PI * turn;
     const pan = Math.sin(yaw);
     gl.uniform2f(at.turn, Math.cos(yaw), pan);
