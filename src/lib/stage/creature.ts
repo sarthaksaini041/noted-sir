@@ -1,7 +1,8 @@
 import type { Draw } from "./actor";
+import { dress, neck, type Bend } from "./mascot-material";
 import {
-  AmbientLight, BackSide, BoxGeometry, Color, DirectionalLight, Group, type Material, Mesh, MeshBasicMaterial, type MeshPhysicalMaterial, type Object3D,
-  PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene, Vector3, WebGLRenderer,
+  Group, Mesh, MeshBasicMaterial, type Object3D,
+  PerspectiveCamera, PlaneGeometry, Scene, Vector3, WebGLRenderer,
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
@@ -348,97 +349,6 @@ class Acting {
   }
 }
 
-/** Three soft boxes, a red wall and a blue wall. Everything shiny on the mascot is a reflection of this. */
-function studio() {
-  const scene = new Scene();
-  const panel = (color: number, power: number, size: [number, number, number], at: [number, number, number]) => {
-    const box = new Mesh(new BoxGeometry(...size), new MeshBasicMaterial({ color: new Color(color).multiplyScalar(power) }));
-    box.position.set(...at);
-    scene.add(box);
-  };
-  scene.add(new Mesh(new BoxGeometry(20, 20, 20), new MeshBasicMaterial({ color: new Color(0.06, 0.055, 0.08), side: BackSide })));
-  panel(0xfff6ec, 16, [4.6, 1.8, 0.1], [-2.5, 6, 6]);
-  panel(0xe6eeff, 9, [0.5, 6, 0.1], [7, 2, 5]);
-  panel(0xffffff, 3, [6, 0.1, 4], [0, 9, -2]);
-  panel(0xff1e08, 5, [0.1, 8, 4], [-9, 0, -6]);
-  panel(0x2f6bff, 4, [0.1, 8, 3], [9, 0, -7]);
-  panel(0xff6a40, 0.9, [9, 0.1, 5], [0, -8, 4]);
-  return scene;
-}
-
-type Bend = { gulp: { value: number }; from: { value: Vector3 }; one: { value: Vector3 }; two: { value: Vector3 }; to: { value: Vector3 } };
-
-/** The necks are modelled straight, from 0 to 1. The vertex shader lays them along a curve between body and head. */
-function bendable(mesh: Mesh): Bend {
-  const bend: Bend = {
-    gulp: { value: 0 },
-    from: { value: new Vector3() }, one: { value: new Vector3() }, two: { value: new Vector3() }, to: { value: new Vector3() },
-  };
-  mesh.updateMatrix();
-  const unpack = { value: mesh.matrix.clone() };
-  mesh.position.set(0, 0, 0);
-  mesh.scale.set(1, 1, 1);
-  mesh.quaternion.identity();
-  mesh.frustumCulled = false;
-  const material = (mesh.material as Material).clone();
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, bend, { unpack });
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-        uniform float gulp; uniform vec3 from, one, two, to; uniform mat4 unpack;`,
-      )
-      .replace(
-        "#include <beginnormal_vertex>",
-        `vec3 rest = (unpack * vec4(position, 1.)).xyz; float t = rest.y, s = 1. - t;
-        vec3 along = normalize(3.*s*s*(one - from) + 6.*s*t*(two - one) + 3.*t*t*(to - two));
-        vec3 across = normalize(cross(along, vec3(0., 0., 1.))), toward = cross(across, along);
-        vec3 objectNormal = across * normal.x + along * normal.y + toward * normal.z;`,
-      )
-      .replace(
-        "#include <begin_vertex>",
-        `float bulge = 1. + .8 * (1. - smoothstep(.0, .23, abs(t - (1.3 - 1.6 * gulp))));
-        vec3 transformed = s*s*s*from + 3.*s*s*t*one + 3.*s*t*t*two + t*t*t*to + (across * rest.x + toward * rest.z) * bulge;`,
-      );
-  };
-  mesh.material = material;
-  return bend;
-}
-
-/** The five animated meshes have at most four relative shape keys each.
- * Feed their quantized deltas straight to the vertex shader instead of
- * unpacking every vertex into float textures on the first visible frame. */
-function bindShapes(mesh: Mesh) {
-  const { geometry, morphTargetInfluences: weights } = mesh;
-  if (!weights?.length || !geometry.morphTargetsRelative || Array.isArray(mesh.material)) return;
-  const { position, normal } = geometry.morphAttributes;
-  if (!position || !normal || position.length !== normal.length || weights.length > 4) return;
-
-  const material = mesh.material.clone();
-  const prepare = mesh.material.onBeforeCompile;
-  const indices = position.map((attribute, i) => {
-    geometry.setAttribute(`delta${i}`, attribute);
-    geometry.setAttribute(`slope${i}`, normal[i]);
-    return i;
-  });
-  geometry.morphAttributes = {};
-  mesh.frustumCulled = false;
-  material.customProgramCacheKey = () => `shapes:${material.name}:${indices.length}`;
-  material.onBeforeCompile = (shader, renderer) => {
-    prepare.call(material, shader, renderer);
-    shader.uniforms.weights = { value: weights };
-    shader.vertexShader = [
-      `uniform float weights[${indices.length}];`,
-      ...indices.map(i => `attribute vec3 delta${i}, slope${i};`),
-      shader.vertexShader
-        .replace("#include <morphtarget_vertex>", indices.map(i => `transformed += delta${i} * weights[${i}];`).join("\n"))
-        .replace("#include <morphnormal_vertex>", indices.map(i => `objectNormal += slope${i} * weights[${i}];`).join("\n")),
-    ].join("\n");
-  };
-  mesh.material = material;
-}
-
 /** Brings the Blender mascot to life on its own see-through canvas. Throws if the browser has no WebGL 2. */
 export class Creature {
   private renderer: WebGLRenderer;
@@ -453,18 +363,7 @@ export class Creature {
   constructor(private canvas: HTMLCanvasElement | OffscreenCanvas) {
     this.renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
     this.camera.position.set(0, 0.1, FRAME.distance);
-    const pmrem = new PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(studio(), 0.02).texture;
-    pmrem.dispose();
-    const light = (color: number, power: number, at: [number, number, number]) => {
-      const l = new DirectionalLight(color, power);
-      l.position.set(...at);
-      this.scene.add(l);
-    };
-    light(0xfff4ea, 1.9, [-1.5, 3.2, 4]);
-    light(0xff2a10, 2.2, [-3.6, 0.8, -2.2]);
-    light(0x4a86ff, 0.6, [3.4, 1.2, -2.4]);
-    this.scene.add(new AmbientLight(0xffffff, 0.55), this.body);
+    this.scene.add(this.body);
     // The counter: nothing to see, but it hides the belly and lets the claws hang in front.
     const counter = new Mesh(new PlaneGeometry(12, 4), new MeshBasicMaterial({ colorWrite: false }));
     counter.position.set(0, -1.43 - 2, 0.8);
@@ -475,51 +374,15 @@ export class Creature {
   async load(model: ArrayBuffer) {
     const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(model, "");
     if (this.gone) return;
+    const necks = { beast: neck(), calm: neck() };
     scene.traverse((o) => {
       this.parts.set(o.name, o);
-      const material = (o as Mesh).material as MeshPhysicalMaterial | undefined;
-      if (material?.name === "latex") {
-        material.envMapIntensity = 1.2;
-        material.color.setRGB(1.19, 1.16, 1.13); // rubber glows a little, plain shading makes it grey
-      }
-      if (material?.name === "hide") {
-        material.envMapIntensity = 0.85;
-        material.roughness = 0.34;
-        // The inside of the mouth is the red part of the skin. It is a cave, so it must not mirror the studio.
-        material.onBeforeCompile = (shader) => {
-          shader.fragmentShader = shader.fragmentShader.replace(
-            "#include <lights_physical_fragment>",
-            `#include <lights_physical_fragment>
-            float cave = smoothstep(.004, .022, vColor.r - vColor.b);
-            material.clearcoat *= 1. - cave; material.specularColor *= 1. - .95 * cave;`,
-          );
-        };
-      }
-      if (o instanceof Mesh) bindShapes(o);
+      if (!(o instanceof Mesh)) return;
+      const lid = o.parent?.name === "calm_lidL" ? this.eyelids.L : o.parent?.name === "calm_lidR" ? this.eyelids.R : undefined;
+      const bend = o.name === "neck_beast" ? necks.beast : o.name === "neck_calm" ? necks.calm : undefined;
+      dress(o, lid, bend);
     });
-    // A curved lash on the closed lids keeps a wink readable at phone size.
-    for (const side of ["L", "R"] as const) {
-      const lid = this.parts.get(`calm_lid${side}`)!.children[0] as Mesh;
-      const material = (lid.material as Material).clone();
-      material.onBeforeCompile = (shader) => {
-        shader.uniforms.closed = this.eyelids[side];
-        shader.vertexShader = "varying vec3 shell;\n" + shader.vertexShader.replace(
-          "#include <begin_vertex>", "#include <begin_vertex>\n shell = normal;",
-        );
-        shader.fragmentShader = "varying vec3 shell; uniform float closed;\n" + shader.fragmentShader.replace(
-          "#include <color_fragment>",
-          `#include <color_fragment>
-          vec3 n = normalize(shell);
-          float crease = abs(n.z - .35 * n.y + .16 * n.x * n.x);
-          float lash = (1. - smoothstep(.045, .10, crease)) * smoothstep(.37, .68, n.y);
-          diffuseColor.rgb *= 1. - .98 * closed * lash;`,
-        );
-      };
-      lid.material = material;
-    }
     this.body.add(scene);
-    const neck = (name: string) => bendable(this.parts.get(name) as Mesh);
-    const necks = { beast: neck("neck_beast"), calm: neck("neck_calm") };
     await new Promise(requestAnimationFrame);
     if (this.gone) return;
     await this.renderer.compileAsync(this.scene, this.camera);
@@ -627,7 +490,7 @@ export class Creature {
     this.morph("beast_skin", jaw);
     this.morph("beast_quills", jaw);
     this.turn("beast_jaw", mix(JAW.scream * open, JAW.shut, cool1));
-    this.morph("beast_tongue", { hide: Math.max(cool1, .65 * (1 - clamp(open * 2))), lick: beast.sway * open });
+    this.morph("beast_tongue", { hide: Math.max(cool1, 1 - clamp((open - .12) * 2.1)), lick: beast.sway * open });
     const tape = this.parts.get("tape")!;
     tape.visible = cool > .42;
     for (const teeth of ["beast_teeth", "beast_teeth_low"]) this.parts.get(teeth)!.visible = !tape.visible;
@@ -638,8 +501,11 @@ export class Creature {
     this.morph("calm_teeth", { worry, talk });
     const gaze = (n: number) => Math.max(-.65, Math.min(.65, n));
     for (const [eye, sign] of [["L", 1], ["R", -1]] as const) {
-      this.turn(`beast_eye${eye}`, -gaze(b.eyeY), side * gaze(b.eyeX) + sign * .12);
-      this.turn(`calm_eye${eye}`, -gaze(c.eyeY) + .07 * (1 - worry), side * gaze(c.eyeX) + sign * .08);
+      // Counter the outward turn of the skull so both faces meet the viewer's gaze.
+      this.turn(`beast_eye${eye}`, -gaze(b.eyeY), side * gaze(b.eyeX + .19 * (1 - hot1 - cool1)) + sign * .09);
+      this.turn(`calm_eye${eye}`, -gaze(c.eyeY) + .07 * (1 - worry), side * gaze(c.eyeX - .18 * (1 - hot1 - cool1)) + sign * .08);
+      this.morph(`beast_eye${eye}_m`, { dilate: .8 - 1.4 * open });
+      this.morph(`calm_eye${eye}_m`, { dilate: .18 + .69 * talk - .95 * worry });
       const lid = mix(c.lid, 1.35, sign < 0 ? clamp(c.wink) : 0);
       this.eyelids[eye].value = clamp((lid - .72) * 2);
       this.turn(`calm_lid${eye}`, lid, 0, -sign * .1 * (1 - worry));

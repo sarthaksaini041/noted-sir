@@ -37,7 +37,8 @@ export class Actor {
         this.local = new Creature(canvas);
         return this.local;
       }),
-      fetch("/mascot.glb", { signal }).then((res) => res.arrayBuffer()),
+      // The public model is cached for a day. Keep it in step with the opening pose and pupil rig.
+      fetch("/mascot.glb?v=2", { signal }).then((res) => res.arrayBuffer()),
     ]);
     signal.throwIfAborted();
     await rig.load(model);
