@@ -19,6 +19,25 @@ export type Sculpture = Tile[];
 /** 0 is the calm room, 1 is the angry one. */
 export const roomAt = (heat: number) => Math.min(1, Math.max(0, (heat - 0.2) / 0.5));
 
+/** Both wavefronts have the same bevel at every angle. Sample it once at
+ * texel centres, storing zero at 115 so the highlights and shadows fit in R8. */
+function waveProfile() {
+  const clamp = (x: number) => Math.max(0, Math.min(1, x));
+  const ridge = (d: number) => {
+    const crest = Math.max(0, 1 - 12 * Math.abs(d));
+    const rim = Math.max(0, 1 - 110 * Math.abs(d + .004));
+    const t = clamp((d - .009) / (.15 - .009));
+    const shadow = clamp((d + .002) * 90) * (1 - t * t * (3 - 2 * t));
+    return .3 * crest + .24 * rim - .64 * shadow;
+  };
+  const samples = new Uint8Array(2048);
+  for (let i = 0; i < samples.length; i++) {
+    const radius = (i + .5) / samples.length;
+    samples[i] = Math.round(115 + 255 * (ridge(radius - .46) + .64 * ridge(radius - .64)));
+  }
+  return samples;
+}
+
 /** Draw the room once and shade just the two small patches that contain words. */
 export class Renderer {
   private gl: WebGL2RenderingContext;
@@ -58,6 +77,13 @@ export class Renderer {
       for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.LINEAR);
       return tex;
     };
+    // Keep the wave profile bound while the noise and lettering swap on unit 0.
+    gl.activeTexture(gl.TEXTURE1);
+    texture(gl.CLAMP_TO_EDGE);
+    const profile = waveProfile();
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, profile.length, 1, 0, gl.RED, gl.UNSIGNED_BYTE, profile);
+    gl.uniform1i(gl.getUniformLocation(program, "profile"), 1);
+    gl.activeTexture(gl.TEXTURE0);
     this.tiles = [texture(gl.CLAMP_TO_EDGE), texture(gl.CLAMP_TO_EDGE)];
     this.noise = texture(gl.REPEAT);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([128]));
@@ -141,8 +167,11 @@ export class Renderer {
     gl.disable(gl.BLEND);
     gl.bindTexture(gl.TEXTURE_2D, this.noise);
     gl.uniform1f(at.material, 0);
-    gl.uniform4f(at.rect, 0, 0, 1, 1);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    // One strip of horizontal bands lets the GPU interpolate the smooth lighting
+    // and divide between rows. Use finer steps on wide screens for the seam.
+    const bands = width < 900 ? 40 : 80;
+    gl.uniform4f(at.rect, 0, 0, 1, (height - covered) / height / bands);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 2 * (bands + 1));
 
     gl.enable(gl.BLEND);
     this.shown.forEach(({ bounds: b, width, height, size, angry: hot }, i) => {
