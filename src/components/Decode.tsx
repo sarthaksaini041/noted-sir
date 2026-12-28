@@ -109,7 +109,7 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
     reading: upload?.type === "application/pdf" ? "Reading the PDF…" : "Reading the screenshot…",
     listening: "Listening…",
     thinking: "Reading between the lines…",
-    tearing: "They meant…",
+    tearing: "Our best read…",
   };
 
   useEffect(() => {
@@ -147,7 +147,7 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
     setError("");
     setAnswer(null);
     setUpload(null);
-    if (done) setMessage("");
+    if (done && answer?.message === message.trim()) setMessage("");
     requestAnimationFrame(() => input.current?.focus());
   }
 
@@ -218,7 +218,9 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
       if (!text) throw new Error("I couldn't find any words in that.");
       if (text.length > 3000) setNote("I read the first 3,000 characters.");
       text = text.slice(0, 3000);
-      setMessage(text);
+      // Keep a pasted draft intact while trying a sample or opening a file.
+      setSample(text);
+      if (!play && typeof source !== "string" && !message.trim()) setMessage(text);
       setPhase("thinking");
       onScene({ text, heat: 0.04, act: "chew" });
       const [decoded] = await Promise.all([request<Decoded>("decode", { message: text }), wait(still ? 0 : 880)]);
@@ -254,7 +256,7 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
     }
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);
-  }, [idle, onScene]);
+  }, [idle, message, onScene]);
 
   async function picture(result: Result) {
     const id = run.current;
@@ -293,7 +295,9 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
             <button className="text-button" disabled={sharing} onClick={() => picture(answer)}>
               {sharing ? "Making picture…" : "Share picture"}
             </button>
-            <button className="text-button" onClick={reset}>Decode another</button>
+            <button className="text-button" onClick={reset}>
+              {message.trim() && answer.message !== message.trim() ? "Back to my text" : "Decode another"}
+            </button>
           </div>
           <blockquote ref={quote} tabIndex={answer.message.length > 160 ? 0 : undefined}>“{quoted(answer)}”</blockquote>
         </article>
@@ -324,9 +328,11 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
       <div className="dock deep decode-dock">
         {idle || typing ? (
           <>
-            {error ? <p className="decode-error" role="alert">{error}</p> : (
-              <h1>Paste their message.<br />See what they meant.</h1>
-            )}
+            <div className="prompt">
+              <h1>What did <span>they mean?</span></h1>
+              <p id="decode-hint">Paste their message for a read on their tone and what to do next.</p>
+              {error && <p className="decode-error" role="alert">{error}</p>}
+            </div>
             <form onSubmit={(e) => {
               e.preventDefault();
               if (idle && message.trim()) void work(message);
@@ -334,24 +340,25 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
               <textarea
                 ref={input}
                 aria-label="The message you received"
+                aria-describedby="decode-hint"
                 rows={2}
                 maxLength={3000}
                 value={typing ? sample : message}
                 readOnly={typing}
                 onKeyDown={(e) => {
-                  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && idle) {
+                  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.nativeEvent.isComposing && idle) {
                     e.preventDefault();
                     e.currentTarget.form?.requestSubmit();
                   }
                 }}
                 onChange={(e) => { setError(""); setMessage(e.target.value); }}
-                placeholder="Paste text or drop a screenshot"
+                placeholder="Paste text or drop a screenshot…"
               />
               {typing ? (
                 <button autoFocus className="button" type="button" onClick={reset}>Stop</button>
               ) : (
                 <>
-                  <button className="button" disabled={!message.trim()}>Decode it</button>
+                  <button className="button" disabled={!message.trim()}>Decode message</button>
                   <label className="file text-button">
                     <input
                       type="file"
@@ -362,7 +369,10 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
                         if (file) void work(file);
                       }}
                     />
-                    Screenshot or voice note
+                    <svg width="1.15em" height="1.15em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <path d="M12 16V3M6 9l6-6 6 6M3 14v5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5" />
+                    </svg>
+                    Image, PDF or audio
                   </label>
                   <button type="button" className="link" onClick={() => work(EXAMPLES[example.current++ % EXAMPLES.length], true)}>
                     Try an example
@@ -380,8 +390,8 @@ export function Decode({ onReply, onScene, onLayout }: Props) {
             {phase === "reading" && upload ? <Scan file={upload} /> : phase === "listening" ? null : (
               <div className="decode-tape" aria-hidden="true" data-tear={phase === "tearing"}>
                 <strong>{answer?.headline}</strong>
-                <span>“{message}”</span>
-                <span>“{message}”</span>
+                <span>“{sample}”</span>
+                <span>“{sample}”</span>
               </div>
             )}
           </>

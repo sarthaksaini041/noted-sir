@@ -1,10 +1,12 @@
-.decode .file { position: relative; display: inline-flex; align-items: center; }
+.decode .file { position: relative; display: inline-flex; align-items: center; gap: .4em; }
 .decode .file input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; font-size: 0; }
 .decode .file:has(:focus-visible) { outline: 3px solid; outline-offset: 4px; }
-.decode .decode-dock { min-height: 15rem; overflow: clip; }
-.decode-error { color: #b52200; font-weight: 700; font-size: 1.25rem; }
+.decode .decode-dock { min-height: 16rem; overflow: clip; }
+.decode-dock .decode-error { color: #b52200; font-weight: 700; }
+.decode-dock .prompt { max-width: 32em; }
 .decode-dock [role="status"] + button { margin-top: 0.5rem; }
-.decode-dock form { gap: 0 1.1rem; }
+.decode-dock form { gap: .3rem .5rem; justify-content: space-between; }
+.decode-dock form .button { width: 100%; }
 .decode-dock textarea { resize: none; }
 .decode-dock [role="status"] { font-size: clamp(1.45rem, 2.7vw, 2.5rem); font-weight: 800; line-height: 1.1; }
 .decode-drop {
@@ -65,15 +67,20 @@
 .decode-answer dt { font-weight: 800; }
 .decode-answer .button { width: 100%; }
 .decode-answer .row { margin-top: 0.25rem; justify-content: space-between; }
-.decode .text-button, .decode .link { min-height: 44px; color: #64545a; font-weight: 600; text-decoration-thickness: 1px; }
+.decode .text-button, .decode .link { min-height: 44px; font-weight: 650; text-decoration-thickness: 1px; }
+.decode-dock .text-button, .decode-dock .link { text-decoration: none; }
+.decode-dock .text-button:hover, .decode-dock .link:hover { color: var(--blue-ink); }
 
 @media (max-width: 56rem) {
-  .decode .decode-dock { padding-top: 2.6rem; min-height: 19.5rem; }
-  .decode-dock form { justify-content: space-between; column-gap: 0.5rem; }
+  .decode .decode-dock { min-height: min(19.5rem, 45dvh); align-content: center; }
   .decode-dock form .button:only-of-type { margin-bottom: 2.6rem; }
-  .decode-dock form .button { width: 100%; }
   .decode-dock .link, .decode-dock .text-button { font-size: clamp(0.9375rem, 4.1vw, 1rem); }
   .decode-dock textarea { font-size: 1.0625rem; }
   .decode-answer dl { gap: 0.45rem 0.8rem; margin: 1.1rem 0; }
   .decode-answer dd { text-wrap: pretty; }
+}
+@media (max-width: 22rem) {
+  .decode-dock .file svg { display: none; }
+  .decode-dock .text-button, .decode-dock .link { font-size: .9rem; }
+  .decode-dock textarea { margin-bottom: .35rem; }
 }

@@ -117,7 +117,7 @@ export function Slip({ rant, result, recipient, recipientLabel, onScene, onPract
   const check = changed ? "Meaning may have changed" : added ? "Check for added details" : shown.back ? "Check translation" : "";
   const original = Math.round(result.fight * 100);
   const current = Math.round(shown.fight * 100);
-  const comparison = current === original ? "Same as" : current > original ? "Higher than" : "Lower than";
+  const comparison = current === original ? "same as" : current > original ? "up from" : "down from";
 
   useLayoutEffect(() => {
     if (editor.current) editor.current.scrollTop = 0;
@@ -305,16 +305,24 @@ export function Slip({ rant, result, recipient, recipientLabel, onScene, onPract
 
   return (
     <section className="slip" aria-label="Your message" aria-busy={waiting}>
+      <ToneSwitch tone={tone} choose={(next) => {
+        setTranslationError("");
+        setTone(next);
+      }} />
       <div className="paper" data-copied={copied} data-review={needsReview}>
-        <label className="edit-message" htmlFor="message">
-          <span className="sr">Edit message to {recipientLabel}</span>
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="m4 16 13-13 4 4-13 13-5 1zM14 6l4 4" />
-          </svg>
-        </label>
+        <div className="paper-heading">
+          <label htmlFor="message">To {recipientLabel}</label>
+          <button className="edit-message" onClick={() => editor.current?.focus()} disabled={waiting}>
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="m4 16 13-13 4 4-13 13-5 1zM14 6l4 4" />
+            </svg>
+            Edit
+          </button>
+        </div>
         <textarea
           ref={editor}
           id="message"
+          aria-label={`Edit message to ${recipientLabel}`}
           value={shown.text}
           placeholder="Type your message"
           readOnly={waiting}
@@ -348,10 +356,6 @@ export function Slip({ rant, result, recipient, recipientLabel, onScene, onPract
         {blocked && <p ref={revealFeedback} className="careful" role="alert">Copy blocked. Use Copy on the selected text.</p>}
       </div>
 
-      <ToneSwitch tone={tone} choose={(next) => {
-        setTranslationError("");
-        setTone(next);
-      }} />
       <p className="chance" aria-live="polite" aria-atomic="true">
         <strong key={tone + shown.fight} style={{ "--fight": shown.fight } as CSSProperties}>
           {shown.text.trim() ? percent(shown.fight) : "—"}
@@ -361,7 +365,7 @@ export function Slip({ rant, result, recipient, recipientLabel, onScene, onPract
           <small>
             {!shown.text.trim() ? "Add a message to check" : shown.score === "checking" ? "Updating estimate…" :
               shown.score === "failed" ? "Last estimate · Couldn’t update" :
-              `${comparison} your rant (${percent(result.fight)})`}
+              `Estimate · ${comparison} ${percent(result.fight)} in your rant`}
           </small>
         </span>
       </p>

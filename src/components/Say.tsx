@@ -9,15 +9,16 @@ import type { Practice } from "./Call";
 import { Slip } from "./Slip";
 import type { Scene } from "./Stage";
 
-const PEOPLE = [
-  "my boss",
-  "my landlord",
-  "my client",
-  "my professor",
-  "my flatmate",
-  "a friend who owes me money",
-  "an older relative",
-];
+const STARTERS: Record<string, string> = {
+  "my boss": "Sunday? I’ll do it Monday!",
+  "my landlord": "The tap’s still leaking. Fix it today!",
+  "my client": "Three edits and still no payment!",
+  "my professor": "Two days for this? I need till Friday.",
+  "my flatmate": "Your dishes have been there all week!",
+  "a friend who owes me money": "Bhai, when am I getting my money back?",
+  "an older relative": "Please stop asking when I’ll get married!",
+};
+const PEOPLE = Object.keys(STARTERS);
 const EXAMPLES = [
   {
     who: 0,
@@ -37,11 +38,12 @@ export const DEMO: Scene[] = [
   { text: "முடியாது போடா!", sent: "Let me check, ma’am", heat: 0.95 },
 ];
 const MAX_SECONDS = 29;
+const MAX_CHARS = 1500;
 /** An example is spoken at this pace, a few words on the stage at a time. */
 const WORD_MS = 190;
 const WORDS_ON_STAGE = 4;
 
-type Phase = "idle" | "typing" | "example" | "permission" | "recording" | "working" | "served";
+type Phase = "idle" | "typing" | "example" | "permission" | "recording" | "transcribing" | "working" | "served";
 type Props = {
   level: RefObject<number>;
   replyingTo: string;
@@ -91,8 +93,17 @@ function Mic() {
   );
 }
 
+function TypeIcon() {
+  return (
+    <svg aria-hidden="true" width="1.25em" height="1.25em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <rect x="1" y="5" width="22" height="14" rx="3" />
+      <path d="M4.5 9h2m2 0h2m2 0h2m2 0h2M6.5 12h2m2 0h2m2 0h2M8 15.5h8" />
+    </svg>
+  );
+}
+
 const CHEWS = [
-  "Chewing on it…",
+  "Writing three drafts…",
   "Spitting out the insults…",
   "Keeping the point…",
   "Checking for sarcasm…",
@@ -109,7 +120,10 @@ function Chewing({ cancel }: { cancel: () => void }) {
   }, []);
   return (
     <>
-      <h1 role="status">{CHEWS[beat]}</h1>
+      <div className="prompt">
+        <h1 role="status">{CHEWS[beat]}</h1>
+        <p>You’ll pick the tone. Nothing gets sent automatically.</p>
+      </div>
       <button className="text-button live-control" onClick={cancel}>
         Cancel
       </button>
@@ -137,6 +151,7 @@ export function Say({ level, replyingTo, onForget, onDraftChange, onScene, onLay
   const example = useRef(0);
   const previousPhase = useRef(phase);
   const recipient = who === "other" ? other.trim() || "someone I know" : who;
+  const starter = replyingTo ? "I need more time. Can we talk tomorrow?" : STARTERS[who] ?? "I’ve waited a week. I need an answer today!";
   const hasDraft = !!(typed.trim() || other.trim());
 
   useLayoutEffect(() => onDraftChange(hasDraft), [hasDraft, onDraftChange]);
@@ -194,13 +209,13 @@ export function Say({ level, replyingTo, onForget, onDraftChange, onScene, onLay
       onScene({ text: preview, heat, act: heat > .64 ? "rage" : "listen" });
   }, [phase, preview, heat, onScene]);
 
-  function cancel() {
+  function cancel(typeInstead = false) {
     session.current?.abort();
     session.current = null;
     recording.current = null;
     level.current = 0;
     setError("");
-    setPhase(typed ? "typing" : "idle");
+    setPhase(typeInstead || typed ? "typing" : "idle");
   }
 
   const hideMic = useEffectEvent(() => {
@@ -286,13 +301,17 @@ export function Say({ level, replyingTo, onForget, onDraftChange, onScene, onLay
     if (!current || !signal) return;
     recording.current = null;
     level.current = 0;
-    setPhase("working");
+    setPhase("transcribing");
     onScene({ text: preview, heat, act: "chew" });
     try {
-      const { clips } = await toClips(await current.stop(), MAX_SECONDS, 1);
+      const audio = await current.stop();
+      if (signal.aborted) return;
+      const { clips } = await toClips(audio, MAX_SECONDS, 1).catch(() => {
+        throw new Error("I couldn’t read that recording. Try again or type your rant.");
+      });
       if (signal.aborted) return;
       const heard = await request<{ text: string }>("hear", formOf({ audio: clips[0] }));
-      if (!signal.aborted) await filter(heard.text, recipient);
+      if (!signal.aborted) await filter([typed.trim(), heard.text].filter(Boolean).join(" "), recipient);
     } catch (e) {
       if (signal.aborted) return;
       cancel();
@@ -301,6 +320,7 @@ export function Say({ level, replyingTo, onForget, onDraftChange, onScene, onLay
   }
 
   async function play() {
+    if (typed.trim() && !window.confirm("Replace your typed rant with an example?")) return;
     const signal = begin();
     const x = EXAMPLES[example.current++ % EXAMPLES.length];
     if (!still()) {
@@ -334,9 +354,11 @@ export function Say({ level, replyingTo, onForget, onDraftChange, onScene, onLay
 
   async function filter(value: string, to: string) {
     const text = value.trim();
-    if (!text) {
+    if (!text || text.length > MAX_CHARS) {
       cancel();
-      setError("Add your rant first.");
+      setTyped(text);
+      setPhase("typing");
+      setError(text ? `Trim your rant to ${MAX_CHARS} characters to get your drafts.` : "Add your rant first.");
       return;
     }
     const signal = begin();
@@ -401,6 +423,7 @@ export function Say({ level, replyingTo, onForget, onDraftChange, onScene, onLay
     );
 
   const typing = phase === "typing";
+  const remaining = Math.max(0, MAX_SECONDS - seconds);
   return (
     <div className="open rant" onKeyDown={(e) => {
       if (e.key === "Escape" && !e.nativeEvent.isComposing && session.current) cancel();
@@ -411,9 +434,16 @@ export function Say({ level, replyingTo, onForget, onDraftChange, onScene, onLay
       <div ref={dock} className="dock" data-phase={phase} style={{ "--heat": heat } as CSSProperties}>
         {(phase === "idle" || typing) && (
           <>
-            <h1>{replyingTo ? "What do you want to say back?" : typing ? "What do you really want to say?" : (
-              <>Rant in any of {LANGUAGES.length} languages. <span>Get a message you can send.</span></>
-            )}</h1>
+            <div className="prompt">
+              <h1>{replyingTo ? "What do you want to say back?" : typing ? "What happened?" : (
+                <>One rant. <span>Three drafts.</span></>
+              )}</h1>
+              <p id="rant-hint">
+                {typing ? "Say what you want. No manners needed." : (
+                  <>Speak or type in {LANGUAGES.length} languages.<br />Try “{starter}”</>
+                )}
+              </p>
+            </div>
             <div className="choose">
               {replyingTo && (
                 <p className="answering">
@@ -426,7 +456,7 @@ export function Say({ level, replyingTo, onForget, onDraftChange, onScene, onLay
               )}
               <div className="sentence">
                 <label>
-                  {replyingTo ? "I’m replying to" : "I’m angry at"}{" "}
+                  {replyingTo ? "Reply to" : "Message for"}{" "}
                   <select value={who} onChange={(e) => setWho(e.target.value)}>
                     {PEOPLE.map((p) => (
                       <option key={p}>{p}</option>
@@ -460,9 +490,10 @@ export function Say({ level, replyingTo, onForget, onDraftChange, onScene, onLay
                   <textarea
                     aria-label="Your rant"
                     value={typed}
-                    maxLength={1500}
+                    aria-describedby="rant-hint"
+                    maxLength={MAX_CHARS}
                     rows={3}
-                    placeholder="No manners needed."
+                    placeholder={starter}
                     onKeyDown={(e) => {
                       if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.nativeEvent.isComposing && typed.trim()) {
                         e.preventDefault();
@@ -478,11 +509,12 @@ export function Say({ level, replyingTo, onForget, onDraftChange, onScene, onLay
                       setError("");
                     }}
                   />
-                  <button className="button" disabled={!typed.trim()}>
-                    Rewrite it
+                  {typed.length >= MAX_CHARS - 100 && <small className="length">{typed.length} / {MAX_CHARS}</small>}
+                  <button className="button" disabled={!typed.trim() || typed.length > MAX_CHARS}>
+                    Get 3 drafts
                   </button>
                   <button type="button" className="text-button" onClick={start}>
-                    Use the mic
+                    <Mic /> {typed.trim() ? "Add voice" : "Record"}
                   </button>
                   <button
                     type="button"
@@ -497,14 +529,18 @@ export function Say({ level, replyingTo, onForget, onDraftChange, onScene, onLay
                 </form>
               ) : (
                 <>
-                  <button className="button huge primary" autoFocus={!!replyingTo} onClick={start}>
-                    Start ranting <Mic />
+                  <button className="button huge primary" autoFocus={!!replyingTo} onClick={start} aria-describedby="rant-hint">
+                    <Mic />
+                    <span>{typed.trim() ? "Add a recording" : "Start recording"}
+                      <small>Press again to stop · {MAX_SECONDS}s max</small>
+                    </span>
                   </button>
                   <div className="others">
                     <button className="link" onClick={() => setPhase("typing")}>
-                      {typed ? "Keep typing" : "Type it"}
+                      <TypeIcon /> {typed ? "Keep typing" : "Type instead"}
                     </button>
                     <button className="link" onClick={play}>
+                      <svg aria-hidden="true" width="1em" height="1em" viewBox="0 0 16 16" fill="currentColor"><path d="M3 1.5v13L14 8Z" /></svg>
                       Try an example
                     </button>
                   </div>
@@ -518,7 +554,7 @@ export function Say({ level, replyingTo, onForget, onDraftChange, onScene, onLay
             <h1 className="tremble">To {exampleTo}</h1>
             <div>
               <p className="spoken">{said}</p>
-              <button className="text-button live-control" onClick={cancel}>
+              <button className="text-button live-control" onClick={() => cancel()}>
                 Cancel example
               </button>
             </div>
@@ -526,30 +562,48 @@ export function Say({ level, replyingTo, onForget, onDraftChange, onScene, onLay
         )}
         {phase === "permission" && (
           <>
-            <h1 role="status">Allow mic access to start.</h1>
-            <button className="text-button live-control" onClick={cancel}>
-              Cancel
-            </button>
+            <div className="prompt" role="status">
+              <h1>Allow microphone access</h1>
+              <p>Choose Allow in your browser. Start talking when you see “Recording”.</p>
+            </div>
+            <div className="row">
+              <button className="button live-control" onClick={() => cancel(true)}>Type instead</button>
+              <button className="text-button" onClick={() => cancel()}>Cancel</button>
+            </div>
           </>
         )}
         {phase === "recording" && (
           <>
-            <h1 className="tremble" role="status">Listening…</h1>
+            <div className="prompt">
+              <h1 role="status">Recording</h1>
+              <p id="record-hint">Say what happened and what you want.</p>
+            </div>
             <div>
+              <div className="record-status">
+                <span className="levels" aria-hidden="true">{[1, 2, 3, 4, 5].map((bar) => <i key={bar} />)}</span>
+                <span className="time" role="timer">{remaining}s left</span>
+              </div>
               <button
-                className="button huge live-control"
-                aria-disabled={seconds < 1}
-                onClick={() => seconds >= 1 && stop()}
+                className="button huge live-control stop"
+                aria-describedby="record-hint"
+                onClick={stop}
               >
-                Done ranting <span className="time">{MAX_SECONDS - seconds}s</span>
+                <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" /></svg>
+                <span>Stop recording<small>Get your three drafts</small></span>
               </button>
-              <button className="text-button" onClick={cancel}>
-                Cancel
+              <button className="text-button" onClick={() => cancel()}>
+                Cancel recording
               </button>
             </div>
           </>
         )}
-        {phase === "working" && <Chewing cancel={cancel} />}
+        {phase === "transcribing" && (
+          <>
+            <h1 role="status">Turning speech into text…</h1>
+            <button className="text-button live-control" onClick={() => cancel()}>Cancel</button>
+          </>
+        )}
+        {phase === "working" && <Chewing cancel={() => cancel()} />}
       </div>
     </div>
   );

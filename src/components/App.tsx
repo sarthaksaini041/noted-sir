@@ -103,10 +103,10 @@ export function App({ callEnabled }: { callEnabled: boolean }) {
           <strong>Noted, <span>Sir</span></strong>
           <div className="modes">
             <button aria-pressed={tab === "say"} onClick={() => turn("say")}>
-              Rant
+              Rant <small>Write a text</small>
             </button>
             <button aria-pressed={tab === "decode"} onClick={() => turn("decode")}>
-              Decode a message
+              Decode <small>Read the tone</small>
             </button>
           </div>
         </nav>
